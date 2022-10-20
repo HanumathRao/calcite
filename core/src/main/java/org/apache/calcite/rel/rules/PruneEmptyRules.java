@@ -557,12 +557,14 @@ public abstract class PruneEmptyRules {
 
     @Override default PruneEmptyRule toRule() {
       return new PruneEmptyRule(this) {
-        @Override public void onMatch(RelOptRuleCall call) {
+        @Override public boolean matches(RelOptRuleCall call) {
           RelNode node = call.rel(0);
           Double maxRowCount = call.getMetadataQuery().getMaxRowCount(node);
-          if (maxRowCount == null || maxRowCount > 0.0) {
-            return;
-          }
+          return maxRowCount != null && maxRowCount == 0.0;
+        }
+
+        @Override public void onMatch(RelOptRuleCall call) {
+          RelNode node = call.rel(0);
           RelNode emptyValues = call.builder().push(node).empty().build();
           RelTraitSet traits = node.getTraitSet();
           // propagate all traits (except convention) from the original tableScan
