@@ -2361,7 +2361,7 @@ public abstract class RelOptUtil {
    * attributes.
    */
   public static String toString(final RelNode rel) {
-    return toString(rel, SqlExplainLevel.EXPPLAN_ATTRIBUTES);
+    return toString(rel, SqlExplainLevel.ALL_ATTRIBUTES);
   }
 
   /**

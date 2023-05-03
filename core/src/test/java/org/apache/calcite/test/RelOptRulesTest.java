@@ -4565,6 +4565,44 @@ class RelOptRulesTest extends RelOptTestBase {
         logicalDecorrelatedPlan, customDecorrelatedPlan);
   }
 
+
+  @Test void testCustomDecorrelate1() {
+    final String sql = "SELECT d1.name, D1.deptno + (SELECT e1.empno FROM emp e1 WHERE d1.deptno = e1.deptno and e1.sal = (select max(sal) from emp e2 where e1.sal = e2.sal and e1.deptno = e2.deptno and d1.deptno < e2.deptno) ) FROM dept d1";
+
+    // Convert sql to rel
+    final RelOptFixture fixture = sql(sql).withExpand(true);
+    final RelNode rel = fixture.toRel();
+
+    // Create a duplicate rel tree with a CustomCorrelate instead of
+    // LogicalCorrelate.
+    final LogicalCorrelate logicalCorrelate =
+        (LogicalCorrelate) rel.getInput(0);
+    CustomCorrelate customCorrelate =
+        new CustomCorrelate(logicalCorrelate.getCluster(),
+            logicalCorrelate.getTraitSet(),
+            logicalCorrelate.getHints(),
+            logicalCorrelate.getLeft(),
+            logicalCorrelate.getRight(),
+            logicalCorrelate.getCorrelationId(),
+            logicalCorrelate.getRequiredColumns(),
+            logicalCorrelate.getJoinType());
+    RelNode newRoot =
+        rel.copy(rel.getTraitSet(),
+            ImmutableList.of(customCorrelate));
+
+    // Decorrelate both trees using the same relBuilder
+    final RelBuilder relBuilder = RelBuilder.create(RelBuilderTest.config().build());
+    RelNode logicalDecorrelated = RelDecorrelator.decorrelateQuery(rel, relBuilder);
+    RelNode customDecorrelated = RelDecorrelator.decorrelateQuery(newRoot, relBuilder);
+    String logicalDecorrelatedPlan = NL + RelOptUtil.toString(logicalDecorrelated);
+    String customDecorrelatedPlan = NL + RelOptUtil.toString(customDecorrelated);
+
+    // Ensure that the plans are equal
+    fixture.diffRepos.assertEquals(
+        "Comparing Plans from LogicalCorrelate and CustomCorrelate",
+        logicalDecorrelatedPlan, customDecorrelatedPlan);
+  }
+
   @Test void testProjectWindowTransposeRule() {
     final String sql = "select count(empno) over(), deptno from emp";
     sql(sql)
