@@ -3549,7 +3549,14 @@ public class SqlToRelConverter {
     // implement HAVING (we have already checked that it is non-trivial)
     relBuilder.push(bb.root());
     if (havingExpr != null) {
-      relBuilder.filter(havingExpr);
+      Set<CorrelationId> variableSet = new HashSet<>();
+      if (havingExpr instanceof RexSubQuery) {
+        CorrelationUse p = getCorrelationUse(bb, ((RexSubQuery) havingExpr).rel);
+        if (p != null) {
+          variableSet.add(p.id);
+        }
+      }
+      relBuilder.filter(variableSet, havingExpr);
     }
 
     // implement the SELECT list
