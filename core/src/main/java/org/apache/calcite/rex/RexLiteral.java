@@ -1183,6 +1183,11 @@ public class RexLiteral extends RexNode {
     return ((Number) value).intValue();
   }
 
+  public static long longValue(RexNode node) {
+    final Comparable value = castNonNull(findValue(node));
+    return ((Number) value).longValue();
+  }
+
   public static @Nullable String stringValue(RexNode node) {
     final Comparable value = findValue(node);
     return (value == null) ? null : ((NlsString) value).getValue();

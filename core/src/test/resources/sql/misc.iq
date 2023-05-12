@@ -2381,4 +2381,24 @@ TS
 1969-07-21 00:00:00
 !ok
 
+#limit more than 3M value is resulting in overflow
+with data(c_date, c_timestamp) as (select * from (values
+    (DATE'1965-01-10', TIMESTAMP '1965-01-10 20:20:20'),
+    (DATE'2019-01-01', TIMESTAMP '2019-01-01 18:19:20'),
+    (DATE'2019-02-20', TIMESTAMP '2019-02-20 00:00:00'),
+    (DATE'2019-02-28', TIMESTAMP '2019-02-28 03:04:05'),
+    (DATE'2019-03-02', TIMESTAMP '2019-03-02 15:10:05'),
+    (DATE'2019-06-28', TIMESTAMP '2019-06-28 17:32:01'),
+    (DATE'2019-12-12', TIMESTAMP '2019-12-12 12:12:01')))
+select last_day(c_date), last_day(c_timestamp) from data limit 2147483648;
+EXPR$0, EXPR$1
+1965-01-31, 1965-01-31
+2019-01-31, 2019-01-31
+2019-02-28, 2019-02-28
+2019-02-28, 2019-02-28
+2019-03-31, 2019-03-31
+2019-06-30, 2019-06-30
+2019-12-31, 2019-12-31
+!ok
+
 # End misc.iq

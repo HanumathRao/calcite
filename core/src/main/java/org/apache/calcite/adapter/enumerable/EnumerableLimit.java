@@ -127,7 +127,7 @@ public class EnumerableLimit extends SingleRel implements EnumerableRel {
               Expressions.constant("?" + param.getIndex())),
           Integer.class);
     } else {
-      return Expressions.constant(RexLiteral.intValue(rexNode));
+      return Expressions.constant((int) Long.min(Integer.MAX_VALUE, RexLiteral.longValue(rexNode)));
     }
   }
 }
