@@ -19,7 +19,9 @@ package org.apache.calcite.sql.validate;
 import org.apache.calcite.rel.type.RelDataType;
 import org.apache.calcite.rel.type.RelDataTypeFactory;
 import org.apache.calcite.rel.type.RelDataTypeField;
+import org.apache.calcite.sql.SqlBasicCall;
 import org.apache.calcite.sql.SqlIdentifier;
+import org.apache.calcite.sql.SqlKind;
 import org.apache.calcite.sql.SqlNode;
 import org.apache.calcite.sql.SqlNodeList;
 import org.apache.calcite.sql.SqlWithItem;
@@ -27,14 +29,25 @@ import org.apache.calcite.util.Pair;
 
 import org.checkerframework.checker.nullness.qual.Nullable;
 
+import java.util.Objects;
+
 /** Very similar to {@link AliasNamespace}. */
-class WithItemNamespace extends AbstractNamespace {
+public class WithItemNamespace extends AbstractNamespace {
   private final SqlWithItem withItem;
+  public final boolean isRecursive;
 
   WithItemNamespace(SqlValidatorImpl validator, SqlWithItem withItem,
       SqlNode enclosingNode) {
     super(validator, enclosingNode);
     this.withItem = withItem;
+    this.isRecursive = false;
+  }
+
+  WithItemNamespace(SqlValidatorImpl validator, SqlWithItem withItem,
+      SqlNode enclosingNode, boolean isRecursive) {
+    super(validator, enclosingNode);
+    this.withItem = withItem;
+    this.isRecursive = isRecursive;
   }
 
   @Override protected RelDataType validateImpl(RelDataType targetRowType) {
@@ -51,6 +64,30 @@ class WithItemNamespace extends AbstractNamespace {
         rowType.getFieldList(),
         (name, field) -> builder.add(name, field.getType()));
     return builder.build();
+  }
+
+  @Override public RelDataType getRowType() {
+    if (!(this.withItem.query instanceof SqlBasicCall)
+        || this.withItem.query.getKind() != SqlKind.UNION
+        || !this.withItem.isRecursive) {
+      return super.getRowType();
+    }
+    if (rowType == null) {
+      validator.validateNamespace(
+          validator.getNamespaceOrThrow(((SqlBasicCall) this.withItem.query).operand(0)),
+          validator.unknownType);
+      rowType = validator.getNamespaceOrThrow(((SqlBasicCall) this.withItem.query).operand(0))
+          .getRowType();
+      RelDataTypeFactory.Builder builder =
+          new RelDataTypeFactory.Builder(this.validator.typeFactory);
+      int i = 0;
+      for (RelDataTypeField field : rowType.getFieldList()) {
+        builder.add(((SqlIdentifier) this.withItem.columnList.get(i)).getSimple(), field.getType());
+      }
+      rowType = builder.build();
+      Objects.requireNonNull(rowType, "validate must set rowType");
+    }
+    return rowType;
   }
 
   @Override public @Nullable SqlNode getNode() {

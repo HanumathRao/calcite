@@ -23,6 +23,7 @@ import org.apache.calcite.linq4j.Ord;
 import org.apache.calcite.linq4j.tree.TableExpressionFactory;
 import org.apache.calcite.plan.RelOptCluster;
 import org.apache.calcite.plan.RelOptPlanner;
+import org.apache.calcite.plan.RelOptSchema;
 import org.apache.calcite.plan.RelOptTable;
 import org.apache.calcite.plan.RelOptUtil;
 import org.apache.calcite.plan.RelTraitSet;
@@ -61,6 +62,7 @@ import org.apache.calcite.rel.logical.LogicalJoin;
 import org.apache.calcite.rel.logical.LogicalMatch;
 import org.apache.calcite.rel.logical.LogicalMinus;
 import org.apache.calcite.rel.logical.LogicalProject;
+import org.apache.calcite.rel.logical.LogicalRepeatUnion;
 import org.apache.calcite.rel.logical.LogicalSort;
 import org.apache.calcite.rel.logical.LogicalTableFunctionScan;
 import org.apache.calcite.rel.logical.LogicalTableModify;
@@ -159,6 +161,7 @@ import org.apache.calcite.sql.validate.ListScope;
 import org.apache.calcite.sql.validate.MatchRecognizeScope;
 import org.apache.calcite.sql.validate.ParameterScope;
 import org.apache.calcite.sql.validate.SelectScope;
+import org.apache.calcite.sql.validate.SetopNamespace;
 import org.apache.calcite.sql.validate.SqlMonotonicity;
 import org.apache.calcite.sql.validate.SqlNameMatcher;
 import org.apache.calcite.sql.validate.SqlQualified;
@@ -170,6 +173,7 @@ import org.apache.calcite.sql.validate.SqlValidatorNamespace;
 import org.apache.calcite.sql.validate.SqlValidatorScope;
 import org.apache.calcite.sql.validate.SqlValidatorTable;
 import org.apache.calcite.sql.validate.SqlValidatorUtil;
+import org.apache.calcite.sql.validate.WithItemNamespace;
 import org.apache.calcite.tools.RelBuilder;
 import org.apache.calcite.tools.RelBuilderFactory;
 import org.apache.calcite.util.ImmutableBitSet;
@@ -346,7 +350,9 @@ public class SqlToRelConverter {
     this.exprConverter = new SqlNodeToRexConverterImpl(convertletTable);
     this.explainParamCount = 0;
     this.config = requireNonNull(config, "config");
-    this.relBuilder = config.getRelBuilderFactory().create(cluster, null)
+    this.relBuilder =
+            config.getRelBuilderFactory().create(cluster,
+             validator.getCatalogReader().unwrap(RelOptSchema.class))
         .transform(config.getRelBuilderConfigTransform());
     this.hintStrategies = config.getHintStrategyTable();
 
@@ -2336,6 +2342,7 @@ public class SqlToRelConverter {
       return;
 
     case WITH_ITEM:
+//      this.validator.getNamespace()
       convertFrom(bb, ((SqlWithItem) from).query);
       return;
 
@@ -2756,6 +2763,13 @@ public class SqlToRelConverter {
       @Nullable SqlNodeList extendedColumns, @Nullable SqlNodeList tableHints) {
     final SqlValidatorNamespace fromNamespace = getNamespace(id).resolve();
     if (fromNamespace.getNode() != null) {
+      if (fromNamespace instanceof WithItemNamespace
+          && ((WithItemNamespace) fromNamespace).isRecursive) {
+        bb.setRoot(
+            relBuilder.transientScan(id.getSimple(),
+            fromNamespace.getRowType()).build(), true);
+        return;
+      }
       convertFrom(bb, fromNamespace.getNode());
       return;
     }
@@ -3781,7 +3795,11 @@ public class SqlToRelConverter {
         convertQueryRecursive(call.operand(1), false, null).project();
     switch (call.getKind()) {
     case UNION:
-      return LogicalUnion.create(ImmutableList.of(left, right), all(call));
+      if (((SetopNamespace) this.validator.getNamespace(call)).isRecursive) {
+        return LogicalRepeatUnion.create(left, right, true, null);
+      } else {
+        return LogicalUnion.create(ImmutableList.of(left, right), all(call));
+      }
 
     case INTERSECT:
       return LogicalIntersect.create(ImmutableList.of(left, right), all(call));

@@ -35,6 +35,7 @@ public class SetopNamespace extends AbstractNamespace {
   //~ Instance fields --------------------------------------------------------
 
   private final SqlCall call;
+  public final boolean isRecursive;
 
   //~ Constructors -----------------------------------------------------------
 
@@ -51,8 +52,18 @@ public class SetopNamespace extends AbstractNamespace {
       SqlNode enclosingNode) {
     super(validator, enclosingNode);
     this.call = call;
+    this.isRecursive = false;
   }
 
+
+  protected SetopNamespace(
+      SqlValidatorImpl validator,
+      SqlCall call,
+      SqlNode enclosingNode, boolean isRecursive) {
+    super(validator, enclosingNode);
+    this.call = call;
+    this.isRecursive = isRecursive;
+  }
   //~ Methods ----------------------------------------------------------------
 
   @Override public @Nullable SqlNode getNode() {
