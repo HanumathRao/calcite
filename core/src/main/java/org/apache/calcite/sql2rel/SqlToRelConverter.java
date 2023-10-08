@@ -62,7 +62,6 @@ import org.apache.calcite.rel.logical.LogicalJoin;
 import org.apache.calcite.rel.logical.LogicalMatch;
 import org.apache.calcite.rel.logical.LogicalMinus;
 import org.apache.calcite.rel.logical.LogicalProject;
-import org.apache.calcite.rel.logical.LogicalRepeatUnion;
 import org.apache.calcite.rel.logical.LogicalSort;
 import org.apache.calcite.rel.logical.LogicalTableFunctionScan;
 import org.apache.calcite.rel.logical.LogicalTableModify;
@@ -352,7 +351,7 @@ public class SqlToRelConverter {
     this.config = requireNonNull(config, "config");
     this.relBuilder =
             config.getRelBuilderFactory().create(cluster,
-             validator.getCatalogReader().unwrap(RelOptSchema.class))
+             validator != null ? validator.getCatalogReader().unwrap(RelOptSchema.class) : null)
         .transform(config.getRelBuilderConfigTransform());
     this.hintStrategies = config.getHintStrategyTable();
 
@@ -3795,8 +3794,14 @@ public class SqlToRelConverter {
         convertQueryRecursive(call.operand(1), false, null).project();
     switch (call.getKind()) {
     case UNION:
-      if (((SetopNamespace) this.validator.getNamespace(call)).isRecursive) {
-        return LogicalRepeatUnion.create(left, right, true, null);
+      if (this.validator != null
+          && ((SetopNamespace) this.validator.getNamespace(call)).isRecursive) {
+        SqlNode parentNode = this.validator.getNamespace(call).getEnclosingNode();
+        return this.relBuilder.push(left)
+            .push(right)
+            .repeatUnion(((SqlWithItem) parentNode).name.getSimple(),
+                true)
+            .build();
       } else {
         return LogicalUnion.create(ImmutableList.of(left, right), all(call));
       }

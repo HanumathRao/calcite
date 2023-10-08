@@ -27,12 +27,16 @@ import org.apache.calcite.sql.SqlNodeList;
 import org.apache.calcite.sql.SqlWithItem;
 import org.apache.calcite.util.Pair;
 
+import org.checkerframework.checker.initialization.qual.Initialized;
+import org.checkerframework.checker.nullness.qual.NonNull;
 import org.checkerframework.checker.nullness.qual.Nullable;
 
 import java.util.Objects;
 
 /** Very similar to {@link AliasNamespace}. */
 public class WithItemNamespace extends AbstractNamespace {
+  @Initialized
+  @NonNull
   private final SqlWithItem withItem;
   public final boolean isRecursive;
 
@@ -82,7 +86,8 @@ public class WithItemNamespace extends AbstractNamespace {
           new RelDataTypeFactory.Builder(this.validator.typeFactory);
       int i = 0;
       for (RelDataTypeField field : rowType.getFieldList()) {
-        builder.add(((SqlIdentifier) this.withItem.columnList.get(i)).getSimple(), field.getType());
+        builder.add(((SqlIdentifier) this.withItem.columnList.get(i++)).getSimple(),
+            field.getType());
       }
       rowType = builder.build();
       Objects.requireNonNull(rowType, "validate must set rowType");

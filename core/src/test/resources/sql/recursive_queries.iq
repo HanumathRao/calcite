@@ -1,0 +1,100 @@
+# recursive_queries.iq - recursive queries using WITH CTE
+#
+# Licensed to the Apache Software Foundation (ASF) under one or more
+# contributor license agreements.  See the NOTICE file distributed with
+# this work for additional information regarding copyright ownership.
+# The ASF licenses this file to you under the Apache License, Version 2.0
+# (the "License"); you may not use this file except in compliance with
+# the License.  You may obtain a copy of the License at
+#
+# http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS,
+# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+# See the License for the specific language governing permissions and
+# limitations under the License.
+#
+!use scott
+!set outputformat mysql
+
+WITH RECURSIVE FactorialCTE(n, a) AS (
+    SELECT 1, 1
+    UNION ALL
+    SELECT n + 1, a * (n + 1)
+    FROM FactorialCTE
+    WHERE n < 11
+)
+SELECT a FROM FactorialCTE WHERE n = 10;
++---------+
+| A       |
++---------+
+| 3628800 |
++---------+
+(1 row)
+
+!ok
+
+WITH RECURSIVE FibonacciCTE(n, a, b) AS (
+    SELECT 1, 0, 1
+    UNION ALL
+    SELECT n + 1, b, a + b
+    FROM FibonacciCTE
+    WHERE n < 10
+)
+SELECT a FROM FibonacciCTE;
++----+
+| A  |
++----+
+|  0 |
+|  1 |
+|  1 |
+| 13 |
+|  2 |
+| 21 |
+|  3 |
+| 34 |
+|  5 |
+|  8 |
++----+
+(10 rows)
+
+!ok
+
+WITH RECURSIVE CumulativeSumCTE(n, a) AS (
+    SELECT 1, 10
+    UNION ALL
+    SELECT n + 1, a + (n + 1)
+    FROM CumulativeSumCTE
+    WHERE n < 20
+)
+SELECT a FROM CumulativeSumCTE;
++-----+
+| A   |
++-----+
+|  10 |
+| 100 |
+| 114 |
+|  12 |
+| 129 |
+| 145 |
+|  15 |
+| 162 |
+| 180 |
+|  19 |
+| 199 |
+| 219 |
+|  24 |
+|  30 |
+|  37 |
+|  45 |
+|  54 |
+|  64 |
+|  75 |
+|  87 |
++-----+
+(20 rows)
+
+!ok
+
+# End recursive_queries.iq

@@ -64,7 +64,7 @@ class WithRecursiveScope extends ListScope {
         && names.equals(withItem.name.names)) {
       final WithItemNamespace ns = (WithItemNamespace) validator.getNamespaceOrThrow(withItem);
       final SqlValidatorNamespace recursiveNS =
-          new WithItemNamespace(this.validator, withItem, ns.getNode(), true);
+          new WithItemNamespace(this.validator, withItem, (SqlWithItem) ns.getNode(), true);
       final Step path2 = path
           .plus(recursiveNS.getRowType(), 0, names.get(0), StructKind.FULLY_QUALIFIED);
       resolved.found(recursiveNS, false, this, path2, ImmutableList.of());

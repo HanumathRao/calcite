@@ -11202,19 +11202,23 @@ SELECT * FROM aux]]>
     <Resource name="planBefore">
       <![CDATA[
 LogicalRepeatUnion(all=[true])
-  LogicalValues(tuples=[[{ 1 }]])
-  LogicalProject(EXPR$0=[+($0, 1)])
-    LogicalFilter(condition=[<($0, 10)])
-      LogicalTableScan(table=[[AUX]])
+  LogicalTableSpool(readType=[LAZY], writeType=[LAZY], table=[[AUX]])
+    LogicalValues(tuples=[[{ 1 }]])
+  LogicalTableSpool(readType=[LAZY], writeType=[LAZY], table=[[AUX]])
+    LogicalProject(EXPR$0=[+($0, 1)])
+      LogicalFilter(condition=[<($0, 10)])
+        LogicalTableScan(table=[[AUX]])
 ]]>
     </Resource>
     <Resource name="planMid">
       <![CDATA[
 LogicalRepeatUnion(all=[true])
-  LogicalValues(tuples=[[{ 1 }]])
-  LogicalProject(EXPR$0=[+($0, 1)])
-    LogicalFilter(condition=[<($0, 10)])
-      LogicalTableScan(table=[[AUX]])
+  LogicalTableSpool(readType=[LAZY], writeType=[LAZY], table=[[AUX]])
+    LogicalValues(tuples=[[{ 1 }]])
+  LogicalTableSpool(readType=[LAZY], writeType=[LAZY], table=[[AUX]])
+    LogicalProject(EXPR$0=[+($0, 1)])
+      LogicalFilter(condition=[<($0, 10)])
+        LogicalTableScan(table=[[AUX]])
 ]]>
     </Resource>
   </TestCase>
