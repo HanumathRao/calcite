@@ -45,6 +45,17 @@ import java.util.function.Consumer;
  */
 class EnumerableRepeatUnionTest {
 
+  @Test void testGenerateNumbersUsingSql() {
+    CalciteAssert.that()
+        .query("WITH RECURSIVE delta(n) AS (\n"
+            + "  VALUES (1)\n"
+            + " UNION ALL\n"
+            + " SELECT n+1 FROM delta WHERE n < 10\n"
+            + ")\n"
+            + "SELECT * FROM delta\n")
+        .returnsOrdered("N=1", "N=2", "N=3", "N=4", "N=5", "N=6", "N=7", "N=8", "N=9", "N=10");
+  }
+
   @Test void testGenerateNumbers() {
     CalciteAssert.that()
         .withRel(

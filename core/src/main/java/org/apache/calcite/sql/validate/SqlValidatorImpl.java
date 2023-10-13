@@ -3085,6 +3085,40 @@ public class SqlValidatorImpl implements SqlValidatorWithHints {
     }
   }
 
+  private void registerRecursiveUnionOp(
+      SqlValidatorScope parentScope,
+      SqlValidatorScope withScope,
+      @Nullable SqlValidatorScope usingScope,
+      SqlNode node,
+      SqlNode enclosingNode,
+      @Nullable String alias,
+      boolean forceNullable) {
+    SqlCall call = (SqlCall) node;
+    final SetopNamespace setopNamespace =
+        createSetopNamespace(call, enclosingNode);
+    registerNamespace(usingScope, alias, setopNamespace, forceNullable);
+
+    // A setop is in the same scope as its parent.
+    scopes.put(call, parentScope);
+    SqlNode left = call.getOperandList().get(0);
+    SqlNode right = call.getOperandList().get(1);
+    registerQuery(
+        parentScope,
+        null,
+        left,
+        left,
+        null,
+        false);
+
+    registerQuery(
+        withScope,
+        null,
+        right,
+        right,
+        null,
+        false);
+  }
+
   private void registerSetop(
       SqlValidatorScope parentScope,
       @Nullable SqlValidatorScope usingScope,
@@ -3129,8 +3163,7 @@ public class SqlValidatorImpl implements SqlValidatorWithHints {
       final WithScope withScope = new WithScope(scope, withItem);
       scopes.put(withItem, withScope);
 
-      registerQuery(scope, null, withItem.query, with,
-          withItem.name.getSimple(), false);
+      registerRecursiveQuery(scope, withScope, null, withItem, with, false);
       registerNamespace(null, alias,
           new WithItemNamespace(this, withItem, enclosingNode),
           false);
@@ -3139,6 +3172,30 @@ public class SqlValidatorImpl implements SqlValidatorWithHints {
 
     registerQuery(scope, null, with.body, enclosingNode, alias, forceNullable,
         checkUpdate);
+  }
+
+  private void registerRecursiveQuery(
+      SqlValidatorScope parentScope,
+      SqlValidatorScope currentWithScope,
+      @Nullable SqlValidatorScope usingScope,
+      SqlWithItem withItemNode,
+      SqlWith withNode,
+      boolean forceNullable) {
+    if (withItemNode.recursive && withItemNode.query.getKind() == SqlKind.UNION) {
+      WithRecursiveScope withScope = new WithRecursiveScope(currentWithScope, withItemNode);
+
+      registerRecursiveUnionOp(
+          parentScope,
+          withScope,
+          usingScope,
+          withItemNode.query,
+          withItemNode,
+          withItemNode.name.getSimple(),
+          false);
+    } else {
+      registerQuery(parentScope, usingScope, withItemNode.query,
+          withNode, withItemNode.name.getSimple(), forceNullable);
+    }
   }
 
   @Override public boolean isAggregate(SqlSelect select) {
