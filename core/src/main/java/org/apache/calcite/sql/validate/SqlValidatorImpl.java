@@ -3084,7 +3084,7 @@ public class SqlValidatorImpl implements SqlValidatorWithHints {
       throw Util.unexpected(node.getKind());
     }
   }
-  
+
   private void registerSetop(
       SqlValidatorScope parentScope,
       @Nullable SqlValidatorScope usingScope,
