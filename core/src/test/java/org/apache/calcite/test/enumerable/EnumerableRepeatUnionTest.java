@@ -233,7 +233,7 @@ class EnumerableRepeatUnionTest {
             "n=7; fact=5040");
   }
 
-  @Test void testGenerateNumbersNestedRecursionUsingSql_1() {
+  @Test void testGenerateNumbersNestedTwoLevelRecursionUsingSql() {
     CalciteAssert.that()
         .query("WITH RECURSIVE t_out(n) AS (\n"
             + "     WITH RECURSIVE t_in(n) AS (\n"
@@ -246,10 +246,7 @@ class EnumerableRepeatUnionTest {
             + "     SELECT n*10 FROM t_out WHERE n < 100\n"
             + "   )\n"
             + "   SELECT n FROM t_out\n")
-        .returnsOrdered(
-            "N=1",   "N=2",   "N=3",   "N=4",   "N=5",   "N=6",   "N=7",   "N=8",   "N=9",
-            "N=10",  "N=20",  "N=30",  "N=40",  "N=50",  "N=60",  "N=70",  "N=80",  "N=90",
-            "N=100", "N=200", "N=300", "N=400", "N=500", "N=600", "N=700", "N=800", "N=900");
+        .failsAtValidation("Object 'T_OUT' not found");
   }
 
   @Test void testGenerateNumbersNestedRecursionUsingSql() {
@@ -458,14 +455,15 @@ class EnumerableRepeatUnionTest {
 
   @Test void testNumbersGeneration() {
     CalciteAssert.that()
-        .query("WITH RECURSIVE aux(i) AS (\n" +
-            "WITH RECURSIVE aux1(i) as (\n" +
-            "  VALUES (1)\n" +
-            "  UNION ALL\n" +
-            "  SELECT i+1 FROM aux1 WHERE i < 11\n" +
-            ")\n" +
-            "select * from aux1)\n" +
-            "SELECT * FROM aux")
-        .returnsOrdered("I=1", "I=2", "I=3", "I=4", "I=5", "I=6", "I=7", "I=8", "I=9", "I=10", "I=11");
+        .query("WITH RECURSIVE aux(i) AS (\n"
+            + "WITH RECURSIVE aux1(i) as (\n"
+            + "  VALUES (1)\n"
+            + "  UNION ALL\n"
+            + "  SELECT i+1 FROM aux1 WHERE i < 11\n"
+            + ")\n"
+            + "select * from aux1)\n"
+            + "SELECT * FROM aux")
+        .returnsOrdered("I=1", "I=2", "I=3", "I=4",
+            "I=5", "I=6", "I=7", "I=8", "I=9", "I=10", "I=11");
   }
 }

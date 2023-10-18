@@ -3133,9 +3133,14 @@ public class SqlValidatorImpl implements SqlValidatorWithHints {
 
     // A setop is in the same scope as its parent.
     scopes.put(call, parentScope);
-    for (SqlNode operand : call.getOperandList()) {
+    SqlValidatorScope recursiveScope = parentScope;
+    if (enclosingNode.getKind() == SqlKind.WITH_ITEM) {
+      recursiveScope = ((WithScope) scopes.get(enclosingNode)).getRecursiveScope();
+    }
+    for (int i = 0; i < call.getOperandList().size(); i++) {
+      SqlNode operand = call.getOperandList().get(i);
       registerQuery(
-          parentScope,
+          i == 0 ? parentScope : recursiveScope,
           null,
           operand,
           operand,
@@ -3160,10 +3165,15 @@ public class SqlValidatorImpl implements SqlValidatorWithHints {
     SqlValidatorScope scope = parentScope;
     for (SqlNode withItem_ : with.withList) {
       final SqlWithItem withItem = (SqlWithItem) withItem_;
-      final WithScope withScope = new WithScope(scope, withItem);
+      final SqlValidatorScope withScope;
+      if (((SqlWithItem) withItem_).recursive.booleanValue()) {
+        withScope = new WithScope(scope, withItem, new WithRecursiveScope(scope, withItem));
+      } else {
+        withScope = new WithScope(scope, withItem, null);
+      }
       scopes.put(withItem, withScope);
 
-      registerRecursiveQuery(scope, withScope, null, withItem, with, false);
+      registerRecursiveQuery(scope, scope, null, withItem,  with, false);
       registerNamespace(null, alias,
           new WithItemNamespace(this, withItem, enclosingNode),
           false);
@@ -3178,22 +3188,11 @@ public class SqlValidatorImpl implements SqlValidatorWithHints {
       SqlValidatorScope currentWithScope,
       @Nullable SqlValidatorScope usingScope,
       SqlWithItem withItemNode,
-      SqlWith withNode,
+      SqlNode withNode,
       boolean forceNullable) {
-
-    SqlValidatorScope validationScope = parentScope;
     if (withItemNode.recursive.booleanValue()) {
-      if (withItemNode.query.getKind() == SqlKind.UNION
-          || withItemNode.query.getKind() == SqlKind.WITH
-            && ((SqlWith) withItemNode.query).body.getKind() == SqlKind.UNION) {
-        validationScope = new WithRecursiveScope(currentWithScope, withItemNode);
-      }
-    }
-    if (withItemNode.recursive.booleanValue()
-        && withItemNode.query.getKind() == SqlKind.UNION) {
-      registerRecursiveUnionOp(
-          parentScope,
-          validationScope,
+      registerQuery(
+          currentWithScope,
           usingScope,
           withItemNode.query,
           withItemNode,
@@ -3201,7 +3200,7 @@ public class SqlValidatorImpl implements SqlValidatorWithHints {
           false);
 
     } else {
-      registerQuery(validationScope, usingScope, withItemNode.query,
+      registerQuery(parentScope, usingScope, withItemNode.query,
           withNode, withItemNode.name.getSimple(), forceNullable);
     }
   }
