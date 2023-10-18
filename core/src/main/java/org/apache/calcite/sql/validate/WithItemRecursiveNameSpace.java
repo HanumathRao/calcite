@@ -20,8 +20,10 @@ import org.apache.calcite.rel.type.RelDataType;
 import org.apache.calcite.rel.type.RelDataTypeFactory;
 import org.apache.calcite.sql.SqlBasicCall;
 import org.apache.calcite.sql.SqlIdentifier;
+import org.apache.calcite.sql.SqlKind;
 import org.apache.calcite.sql.SqlNode;
 import org.apache.calcite.sql.SqlNodeList;
+import org.apache.calcite.sql.SqlWith;
 import org.apache.calcite.sql.SqlWithItem;
 import org.apache.calcite.sql.parser.SqlParserPos;
 import org.apache.calcite.util.Pair;
@@ -42,10 +44,15 @@ public class WithItemRecursiveNameSpace extends WithItemNamespace {
 
   @Override public RelDataType getRowType() {
     if (rowType == null) {
+      SqlBasicCall call;
+      if (this.withItem.query.getKind() == SqlKind.WITH) {
+        call = (SqlBasicCall) ((SqlWith) this.withItem.query).body;
+      } else {
+        call = (SqlBasicCall) this.withItem.query;
+      }
       RelDataType leftChildType =
           validator.getNamespaceOrThrow(
-              ((SqlBasicCall)
-              this.withItem.query).operand(0)).getRowType();
+              call.operand(0)).getRowType();
       SqlNodeList columnList = withItem.columnList;
       if (columnList == null) {
         return leftChildType;

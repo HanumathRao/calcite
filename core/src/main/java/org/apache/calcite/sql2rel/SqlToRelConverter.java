@@ -3809,14 +3809,18 @@ public class SqlToRelConverter {
     boolean all = all(call);
     if (nameSpace != null) {
       SqlNode enclosingNode = nameSpace.getEnclosingNode();
-      if (enclosingNode != null
-          && enclosingNode.getKind() == SqlKind.WITH_ITEM) {
-        SqlWithItem withitem = (SqlWithItem) enclosingNode;
-        if (contains(right, withitem.name.getSimple())) {
+      if (enclosingNode != null) {
+        String name = "";
+        if (enclosingNode.getKind() == SqlKind.WITH_ITEM) {
+          name = ((SqlWithItem) enclosingNode).name.getSimple();
+        } else if (enclosingNode.getKind() == SqlKind.WITH) {
+          name = ((SqlWithItem) ((SqlWith) enclosingNode).withList.get(0)).name.getSimple();
+        }
+        if (contains(right, name)) {
           return this.relBuilder.
               push(left).
               push(right).
-              repeatUnion(withitem.name.getSimple(), all).
+              repeatUnion(name, all).
               build();
         }
       }

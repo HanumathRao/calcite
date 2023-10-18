@@ -3489,11 +3489,12 @@ SqlNodeList WithList() :
 }
 {
     <WITH> [ <RECURSIVE> { recursive = true; } ]{ s = span(); }
-    AddWithItem(list, recursive) ( <COMMA> AddWithItem(list, recursive) )*
+    AddWithItem(list, SqlLiteral.createBoolean(recursive, getPos()))
+    ( <COMMA> AddWithItem(list, SqlLiteral.createBoolean(recursive, getPos())) )*
     { return new SqlNodeList(list, s.end(this)); }
 }
 
-void AddWithItem(List<SqlWithItem> list, boolean recursive) :
+void AddWithItem(List<SqlWithItem> list, SqlLiteral recursive) :
 {
     final SqlIdentifier id;
     final SqlNodeList columnList;

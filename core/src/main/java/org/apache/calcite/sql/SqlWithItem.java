@@ -30,12 +30,12 @@ import java.util.List;
 public class SqlWithItem extends SqlCall {
   public SqlIdentifier name;
   public @Nullable SqlNodeList columnList; // may be null
-  public boolean recursive;
+  public SqlLiteral recursive;
   public SqlNode query;
 
   public SqlWithItem(SqlParserPos pos, SqlIdentifier name,
       @Nullable SqlNodeList columnList, SqlNode query,
-      boolean recursive) {
+      SqlLiteral recursive) {
     super(pos);
     this.name = name;
     this.columnList = columnList;
@@ -109,7 +109,8 @@ public class SqlWithItem extends SqlCall {
       assert functionQualifier == null;
       assert operands.length == 3;
       return new SqlWithItem(pos, (SqlIdentifier) operands[0],
-          (SqlNodeList) operands[1], operands[2], false);
+          (SqlNodeList) operands[1], operands[2],
+          SqlLiteral.createBoolean(false, SqlParserPos.ZERO));
     }
   }
 }

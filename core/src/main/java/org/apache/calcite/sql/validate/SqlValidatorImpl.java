@@ -2895,7 +2895,7 @@ public class SqlValidatorImpl implements SqlValidatorWithHints {
           parentScope,
           usingScope,
           node,
-          node,
+          enclosingNode,
           alias,
           forceNullable);
       break;
@@ -3169,7 +3169,6 @@ public class SqlValidatorImpl implements SqlValidatorWithHints {
           false);
       scope = withScope;
     }
-
     registerQuery(scope, null, with.body, enclosingNode, alias, forceNullable,
         checkUpdate);
   }
@@ -3181,19 +3180,28 @@ public class SqlValidatorImpl implements SqlValidatorWithHints {
       SqlWithItem withItemNode,
       SqlWith withNode,
       boolean forceNullable) {
-    if (withItemNode.recursive && withItemNode.query.getKind() == SqlKind.UNION) {
-      WithRecursiveScope withScope = new WithRecursiveScope(currentWithScope, withItemNode);
 
+    SqlValidatorScope validationScope = parentScope;
+    if (withItemNode.recursive.booleanValue()) {
+      if (withItemNode.query.getKind() == SqlKind.UNION
+          || withItemNode.query.getKind() == SqlKind.WITH
+            && ((SqlWith) withItemNode.query).body.getKind() == SqlKind.UNION) {
+        validationScope = new WithRecursiveScope(currentWithScope, withItemNode);
+      }
+    }
+    if (withItemNode.recursive.booleanValue()
+        && withItemNode.query.getKind() == SqlKind.UNION) {
       registerRecursiveUnionOp(
           parentScope,
-          withScope,
+          validationScope,
           usingScope,
           withItemNode.query,
           withItemNode,
           withItemNode.name.getSimple(),
           false);
+
     } else {
-      registerQuery(parentScope, usingScope, withItemNode.query,
+      registerQuery(validationScope, usingScope, withItemNode.query,
           withNode, withItemNode.name.getSimple(), forceNullable);
     }
   }
