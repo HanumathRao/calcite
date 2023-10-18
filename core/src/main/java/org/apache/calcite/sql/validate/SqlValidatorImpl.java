@@ -3084,41 +3084,7 @@ public class SqlValidatorImpl implements SqlValidatorWithHints {
       throw Util.unexpected(node.getKind());
     }
   }
-
-  private void registerRecursiveUnionOp(
-      SqlValidatorScope parentScope,
-      SqlValidatorScope withScope,
-      @Nullable SqlValidatorScope usingScope,
-      SqlNode node,
-      SqlNode enclosingNode,
-      @Nullable String alias,
-      boolean forceNullable) {
-    SqlCall call = (SqlCall) node;
-    final SetopNamespace setopNamespace =
-        createSetopNamespace(call, enclosingNode);
-    registerNamespace(usingScope, alias, setopNamespace, forceNullable);
-
-    // A setop is in the same scope as its parent.
-    scopes.put(call, parentScope);
-    SqlNode left = call.getOperandList().get(0);
-    SqlNode right = call.getOperandList().get(1);
-    registerQuery(
-        parentScope,
-        null,
-        left,
-        left,
-        null,
-        false);
-
-    registerQuery(
-        withScope,
-        null,
-        right,
-        right,
-        null,
-        false);
-  }
-
+  
   private void registerSetop(
       SqlValidatorScope parentScope,
       @Nullable SqlValidatorScope usingScope,
