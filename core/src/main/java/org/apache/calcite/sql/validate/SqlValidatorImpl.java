@@ -3101,7 +3101,8 @@ public class SqlValidatorImpl implements SqlValidatorWithHints {
     scopes.put(call, parentScope);
     SqlValidatorScope recursiveScope = parentScope;
     if (enclosingNode.getKind() == SqlKind.WITH_ITEM) {
-      recursiveScope = ((WithScope) scopes.get(enclosingNode)).getRecursiveScope();
+      WithScope scope = (WithScope) scopes.get(enclosingNode);
+      recursiveScope = scope != null ? scope.getRecursiveScope() : parentScope;
     }
     for (int i = 0; i < call.getOperandList().size(); i++) {
       SqlNode operand = call.getOperandList().get(i);

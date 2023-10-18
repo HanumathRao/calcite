@@ -43,7 +43,8 @@ class WithScope extends ListScope {
   private final SqlValidatorScope recursiveScope;
 
   /** Creates a WithScope. */
-  WithScope(SqlValidatorScope parent, SqlWithItem withItem, WithRecursiveScope recursiveScope) {
+  WithScope(SqlValidatorScope parent, SqlWithItem withItem,
+      @Nullable WithRecursiveScope recursiveScope) {
     super(parent);
     this.withItem = withItem;
     this.recursiveScope = recursiveScope;
