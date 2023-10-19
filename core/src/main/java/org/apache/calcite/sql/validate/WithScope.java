@@ -40,8 +40,7 @@ import java.util.List;
  */
 class WithScope extends ListScope {
   private final SqlWithItem withItem;
-  @Nullable
-  private final WithRecursiveScope recursiveScope;
+  private @Nullable final WithRecursiveScope recursiveScope;
 
   /** Creates a WithScope. */
   WithScope(SqlValidatorScope parent, SqlWithItem withItem,
@@ -75,8 +74,7 @@ class WithScope extends ListScope {
     super.resolveTable(names, nameMatcher, path, resolved);
   }
 
-  @Nullable
-  public WithRecursiveScope getRecursiveScope() {
+  public @Nullable WithRecursiveScope getRecursiveScope() {
     return recursiveScope;
   }
 }
