@@ -195,6 +195,9 @@ public enum SqlKind {
   /** Item in WITH clause. */
   WITH_ITEM,
 
+  /** Recursive usage of WITH_ITEM results in WITH_ITEM_TABLE_REF. **/
+  WITH_ITEM_TABLE_REF,
+
   /** Item expression. */
   ITEM,
 
