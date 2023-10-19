@@ -40,6 +40,7 @@ import java.util.List;
  */
 class WithScope extends ListScope {
   private final SqlWithItem withItem;
+  @Nullable
   private final WithRecursiveScope recursiveScope;
 
   /** Creates a WithScope. */
