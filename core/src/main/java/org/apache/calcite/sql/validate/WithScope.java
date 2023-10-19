@@ -75,6 +75,7 @@ class WithScope extends ListScope {
     super.resolveTable(names, nameMatcher, path, resolved);
   }
 
+  @Nullable
   public WithRecursiveScope getRecursiveScope() {
     return recursiveScope;
   }
