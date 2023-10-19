@@ -466,4 +466,27 @@ class EnumerableRepeatUnionTest {
         .returnsOrdered("I=1", "I=2", "I=3", "I=4",
             "I=5", "I=6", "I=7", "I=8", "I=9", "I=10", "I=11");
   }
+  @Test void testMultipleWithListEntries() {
+    CalciteAssert.that()
+        .query("WITH RECURSIVE a(x) AS (SELECT 1), \n"
+            + "                          b(y) AS (\n"
+            + "                               SELECT x FROM a\n"
+            + "                               UNION ALL\n"
+            + "                               SELECT y + 1 FROM b WHERE y < 2\n"
+            + "),\n"
+            + "                          c(z) AS (\n"
+            + "                               SELECT y FROM b\n"
+            + "                               UNION ALL\n"
+            + "                               SELECT z * 4 FROM c WHERE z < 4\n"
+            + "                               )\n"
+            + "                          SELECT * FROM a, b, c")
+        .returnsOrdered("X=1; Y=1; Z=1",
+            "X=1; Y=1; Z=2",
+            "X=1; Y=1; Z=4",
+            "X=1; Y=1; Z=8",
+            "X=1; Y=2; Z=1",
+            "X=1; Y=2; Z=2",
+            "X=1; Y=2; Z=4",
+            "X=1; Y=2; Z=8");
+  }
 }

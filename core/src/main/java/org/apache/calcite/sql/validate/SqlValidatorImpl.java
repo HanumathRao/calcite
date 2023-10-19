@@ -3132,15 +3132,16 @@ public class SqlValidatorImpl implements SqlValidatorWithHints {
     SqlValidatorScope scope = parentScope;
     for (SqlNode withItem_ : with.withList) {
       final SqlWithItem withItem = (SqlWithItem) withItem_;
-      final SqlValidatorScope withScope;
-      if (((SqlWithItem) withItem_).recursive.booleanValue()) {
-        withScope = new WithScope(scope, withItem, new WithRecursiveScope(scope, withItem));
-      } else {
-        withScope = new WithScope(scope, withItem, null);
-      }
+
+      final boolean isRecursiveWith = withItem.recursive.booleanValue();
+      final SqlValidatorScope withScope =
+          new WithScope(scope, withItem,
+              isRecursiveWith ? new WithRecursiveScope(scope, withItem) : null);
       scopes.put(withItem, withScope);
 
-      registerRecursiveQuery(scope, scope, null, withItem,  with, false);
+      registerQuery(scope, null, withItem.query,
+          withItem.recursive.booleanValue() ? withItem : with, withItem.name.getSimple(),
+          forceNullable);
       registerNamespace(null, alias,
           new WithItemNamespace(this, withItem, enclosingNode),
           false);
@@ -3148,28 +3149,6 @@ public class SqlValidatorImpl implements SqlValidatorWithHints {
     }
     registerQuery(scope, null, with.body, enclosingNode, alias, forceNullable,
         checkUpdate);
-  }
-
-  private void registerRecursiveQuery(
-      SqlValidatorScope parentScope,
-      SqlValidatorScope currentWithScope,
-      @Nullable SqlValidatorScope usingScope,
-      SqlWithItem withItemNode,
-      SqlNode withNode,
-      boolean forceNullable) {
-    if (withItemNode.recursive.booleanValue()) {
-      registerQuery(
-          currentWithScope,
-          usingScope,
-          withItemNode.query,
-          withItemNode,
-          withItemNode.name.getSimple(),
-          false);
-
-    } else {
-      registerQuery(parentScope, usingScope, withItemNode.query,
-          withNode, withItemNode.name.getSimple(), forceNullable);
-    }
   }
 
   @Override public boolean isAggregate(SqlSelect select) {
