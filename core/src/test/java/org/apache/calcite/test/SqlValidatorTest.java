@@ -5237,6 +5237,14 @@ public class SqlValidatorTest extends SqlValidatorTestCase {
         + "select * from emp2")
         .fails("Object 'EMP2' not found");
 
+    sql("with RECURSIVE emp2 as ("
+        + "select * from emp "
+        + " union select * from ^emp2^"
+        + " union select * from emp2"
+        + ")\n"
+        + "select * from emp2")
+        .fails("Object 'EMP2' not found");
+
     // simplest with RECURSIVE working case.
     sql("with RECURSIVE emp2 as (select * from emp union select * from emp2)\n"
         + "select * from emp2")

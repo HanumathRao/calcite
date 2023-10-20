@@ -50,11 +50,13 @@ public class WithItemRecursiveNameSpace extends WithItemNamespace {
       } else {
         call = (SqlBasicCall) this.withItem.query;
       }
+      // As this is a recursive query we only should evaluate left child for getting the rowType.
       RelDataType leftChildType =
           validator.getNamespaceOrThrow(
               call.operand(0)).getRowType();
       SqlNodeList columnList = withItem.columnList;
-      if (columnList == null) {
+      if (columnList == null || columnList.size() == 0) {
+        // This should never happen but added to protect against the NullPointerException.
         return leftChildType;
       }
       final RelDataTypeFactory.Builder builder =

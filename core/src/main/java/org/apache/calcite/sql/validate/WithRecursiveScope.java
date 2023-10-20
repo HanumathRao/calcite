@@ -26,15 +26,15 @@ import org.checkerframework.checker.nullness.qual.Nullable;
 
 import java.util.List;
 
-/** Scope providing the objects that are available after evaluating an item
- * in a WITH clause.
+/** Scope providing the objects that are being defined using the with clause to
+ * the with clause query definitions.
  *
  * <p>For example, in
  *
- * <blockquote>{@code WITH t1 AS (q1) t2 AS (q2) q3}</blockquote>
+ * <blockquote>{@code WITH t1 AS (q1_can_use_t1) t2 AS (q2_can_use_t1_and_t2) q3}</blockquote>
  *
- * <p>{@code t1} provides a scope that is used to validate {@code q2}
- * (and therefore {@code q2} may reference {@code t1}),
+ * <p>{@code t1} provides a scope that is used to validate {@code q2} and {@code q1 with union}
+ * (and therefore {@code q2} may reference {@code t1} and {@code t2}),
  * and {@code t2} provides a scope that is used to validate {@code q3}
  * (and therefore q3 may reference {@code t1} and {@code t2}).
  */
@@ -63,6 +63,7 @@ class WithRecursiveScope extends ListScope {
     if (names.size() == 1
         && names.equals(withItem.name.names)) {
       final SqlValidatorNamespace ns = validator.getNamespaceOrThrow(withItem);
+      // create a recursive name space so that we can create a WITH_ITEM_TABLE_REFs
       final SqlValidatorNamespace recursiveNS =
           new WithItemRecursiveNameSpace(this.validator, withItem, ns.getEnclosingNode());
       final Step path2 = path

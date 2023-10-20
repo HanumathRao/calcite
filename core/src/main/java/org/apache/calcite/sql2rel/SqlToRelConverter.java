@@ -3791,7 +3791,7 @@ public class SqlToRelConverter {
     }
   }
 
-  public static boolean contains(RelNode ancestor, final String recurTableName) {
+  public static boolean hasATableScanWithName(RelNode root, final String recurTableName) {
     try {
       new RelVisitor() {
         @Override public void visit(RelNode node, int ordinal,
@@ -3802,7 +3802,7 @@ public class SqlToRelConverter {
           }
           super.visit(node, ordinal, parent);
         }
-      }.go(ancestor);
+      }.go(root);
       return false;
     } catch (Util.FoundOne e) {
       return true;
@@ -3820,10 +3820,8 @@ public class SqlToRelConverter {
         String name = "";
         if (enclosingNode.getKind() == SqlKind.WITH_ITEM) {
           name = ((SqlWithItem) enclosingNode).name.getSimple();
-        } else if (enclosingNode.getKind() == SqlKind.WITH) {
-          name = ((SqlWithItem) ((SqlWith) enclosingNode).withList.get(0)).name.getSimple();
         }
-        if (contains(right, name)) {
+        if (hasATableScanWithName(right, name)) {
           return this.relBuilder.
               push(left).
               push(right).
