@@ -3101,9 +3101,14 @@ public class SqlValidatorImpl implements SqlValidatorWithHints {
     // A setop is in the same scope as its parent.
     scopes.put(call, parentScope);
     @NonNull SqlValidatorScope recursiveScope = parentScope;
-    if (enclosingNode.getKind() == SqlKind.WITH_ITEM
-        && node.getKind() == SqlKind.UNION) {
+    if (enclosingNode.getKind() == SqlKind.WITH_ITEM) {
+      if (node.getKind() != SqlKind.UNION) {
+        throw newValidationError(node, RESOURCE.recursiveWithMustHaveUnionSetOp());
+      } else if (call.getOperandList().size() > 2) {
+        throw newValidationError(node, RESOURCE.recursiveWithMustHaveTwoChildUnionSetOp());
+      }
       WithScope scope = (WithScope) scopes.get(enclosingNode);
+      // recursive scope is only set for the recursive queries.
       recursiveScope = scope != null && scope.getRecursiveScope() != null
           ? Objects.requireNonNull(scope.getRecursiveScope()) : parentScope;
     }
