@@ -77,6 +77,7 @@ import org.apache.calcite.rel.rules.FilterMultiJoinMergeRule;
 import org.apache.calcite.rel.rules.FilterProjectTransposeRule;
 import org.apache.calcite.rel.rules.JoinAssociateRule;
 import org.apache.calcite.rel.rules.JoinCommuteRule;
+import org.apache.calcite.rel.rules.LeftJoinReduceRule;
 import org.apache.calcite.rel.rules.MultiJoin;
 import org.apache.calcite.rel.rules.ProjectCorrelateTransposeRule;
 import org.apache.calcite.rel.rules.ProjectFilterTransposeRule;
@@ -514,6 +515,17 @@ class RelOptRulesTest extends RelOptTestBase {
         + "tablesample system(50) repeatable(10) where deptno > 10";
     sql(sql)
         .withRule(CoreRules.FILTER_SAMPLE_TRANSPOSE)
+        .check();
+  }
+
+  @Test void testLeftJoinReduceRule() {
+    final String sql = "select (select count(*) from dept where dept.deptno = emp.deptno)," +
+        " (select min(name) from dept where dept.deptno = emp.deptno) from emp";
+    sql(sql).withDecorrelate(true)
+        .withTrim(true)
+        .withExpand(true)
+        .withPreRule(CoreRules.PROJECT_MERGE)
+        .withRule(LeftJoinReduceRule.Config.DEFAULT_WITH_PROJECT_PROJECT.toRule())
         .check();
   }
 

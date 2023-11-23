@@ -14,7 +14,6 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-
 package org.apache.calcite.rel.rules.SharedWorkOptimizer;
 
 import org.apache.calcite.rel.RelNode;
@@ -29,6 +28,42 @@ import java.util.Map;
 import java.util.Set;
 
 public class DagRewriter {
+
+  public static abstract class GraphNode {
+    private RelNode node;
+    private int numOfChild;
+    private Map<Integer, GraphNode> children;
+    public GraphNode(RelNode node) {
+      this.node = node;
+      this.children = new HashMap<>();
+      this.numOfChild = 0;
+    }
+    public void addChild(GraphNode graphNode) {
+      children.put(numOfChild++, graphNode);
+    }
+
+    public void replaceChild(int index, GraphNode graphNode) {
+      children.put(index, graphNode);
+    }
+  }
+
+  public static class ScanNode extends GraphNode {
+    public ScanNode(RelNode node) {
+      super(node);
+    }
+  }
+
+  public static class MvNode extends GraphNode {
+    public MvNode(RelNode node) {
+      super(node);
+    }
+  }
+
+  public static abstract class GraphVisitor {
+    abstract void visit();
+  }
+
+
 
   public static class Graph {
     private Set<RelNode> roots;
@@ -103,28 +138,9 @@ public class DagRewriter {
         return parent;
       }
 
-//      protected RelNode visitChildren(RelNode rel) {
-//        for (Ord<RelNode> input : Ord.zip(rel.getInputs())) {
-//          if (digestToRelMap.containsKey(input.e.getRelDigest())) {
-//
-//          }
-//          rel = visitChild(rel, input.i, input.e);
-//        }
-//        return rel;
-//      }
     };
     node.accept(shuttle);
 
-//    for (Map.Entry<String, Collection<RelNode>> entry : digestToRelMap.asMap().entrySet()) {
-//      for (RelNode nd : entry.getValue()) {
-//        for (RelNode input : nd.getInputs()) {
-//          digestToRelMap.remove(input.getRelDigest(), input);
-//        }
-//      }
-//    }
-
     return graph;
   }
-
-
 }
