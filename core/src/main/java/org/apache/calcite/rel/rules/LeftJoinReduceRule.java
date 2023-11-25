@@ -191,36 +191,59 @@ public class LeftJoinReduceRule
     RelBuilder builder = call.builder();
     RelNode result = merge(ctx, ctx.lowerJoinAggProject.getInput(), builder);
 
-    Pair<List<RexNode>, List<RexNode>> splits =
-        RexUtil.splitProjects(ctx.lowerJoin.getLeft(),
-            ctx.projectBetweenJoins.getProjects());
-
-    RelNode left = builder.push(ctx.projectBetweenJoins.getInput()).project(splits.left).build();
-
-    List<RexNode> rightProjs = new ArrayList<>();
-    rightProjs.addAll(splits.right.stream().map(nd -> RexUtil.shift(nd, 0, -1 * ctx.lowerJoinAgg.getGroupCount())).collect(Collectors.toList()));
-    for (int i=0;i<ctx.lowerJoinAgg.getGroupCount();i++) {
-      RelDataTypeField field = ctx.lowerJoinAgg.getRowType().getFieldList().get(i);
-      rightProjs.add(call.builder().getRexBuilder().makeInputRef(field.getType(), i));
-    }
-    for (int i=0;i<ctx.upperJoinAgg.getAggCallList().size();i++) {
-      AggregateCall c = ctx.upperJoinAgg.getAggCallList().get(i);
-      rightProjs.add(call.builder().getRexBuilder().makeInputRef(c.getType(), i+ctx.upperJoinAgg.getGroupCount()+ctx.lowerJoinAgg.getAggCallList().size()));
-    }
-
-    RelNode right = builder.push(result).project(rightProjs).build();
-
     final Pair<Join, List<RexNode>> joinAndProjections =
         RelOptUtil.pullProjectOnJoin(call, ctx.upperJoin, ctx.upperJoin.getJoinType(),
-            left instanceof Project ? (Project)left : null,
-            right instanceof Project ? (Project)right: null,
-            ctx.lowerJoin.getLeft(), result);
+            ctx.projectBetweenJoins,
+            null,
+            ctx.lowerJoin, ctx.upperJoinAgg);
+
+//    Pair<List<RexNode>, List<RexNode>> splits =
+//        RexUtil.splitProjects(ctx.lowerJoin.getLeft(),
+//            joinAndProjections.right);
+
+    Map<Integer, Integer> fieldMap = new HashMap<>();
+    int i=0;
+    for (;i<ctx.lowerJoin.getRowType().getFieldCount();i++) {
+      fieldMap.put(i, i);
+    }
+    for (int j=0;j < ctx.lowerJoinAgg.getGroupCount();j++,i++) {
+      fieldMap.put(i, j+ctx.lowerJoin.getLeft().getRowType().getFieldCount());
+    }
+
+    for (int j=ctx.upperJoinAgg.getGroupCount();j<ctx.upperJoinAgg.getRowType().getFieldCount();j++) {
+      fieldMap.put(i++, j+ctx.lowerJoin.getRowType().getFieldCount()-1);
+    }
+
+    Mappings.TargetMapping mapping =
+        Mappings.target(fieldMap,
+            ctx.lowerJoin.getLeft().getRowType().getFieldCount() + 2 * ctx.lowerJoinAgg.getRowType().getFieldCount(),
+            ctx.lowerJoin.getLeft().getRowType().getFieldCount() + 2 * ctx.lowerJoinAgg.getRowType().getFieldCount());
+
+    List<RexNode> projections = RexUtil.apply(mapping, joinAndProjections.right);
+//    RelNode left = builder.push(ctx.projectBetweenJoins.getInput()).project(splits.left).build();
+//
+//    List<RexNode> rightProjs = new ArrayList<>();
+//    rightProjs.addAll(splits.right.stream().map(nd -> RexUtil.shift(nd, 0, -1 * ctx.lowerJoinAgg.getGroupCount())).collect(Collectors.toList()));
+//    for (int i=0;i<ctx.lowerJoinAgg.getGroupCount();i++) {
+//      RelDataTypeField field = ctx.lowerJoinAgg.getRowType().getFieldList().get(i);
+//      rightProjs.add(call.builder().getRexBuilder().makeInputRef(field.getType(), i));
+//    }
+//    for (int i=0;i<ctx.upperJoinAgg.getAggCallList().size();i++) {
+//      AggregateCall c = ctx.upperJoinAgg.getAggCallList().get(i);
+//      rightProjs.add(call.builder().getRexBuilder().makeInputRef(c.getType(), i+ctx.upperJoinAgg.getGroupCount()+ctx.lowerJoinAgg.getAggCallList().size()));
+//    }
+//
+//    RelNode right = builder.push(result).project(rightProjs).build();
+
+
 
 
     // finally, create the projection on top of the join
     final RelBuilder relBuilder = call.builder();
-    relBuilder.push(joinAndProjections.left);
-    relBuilder.project(joinAndProjections.right, ctx.upperJoin.getRowType().getFieldNames());
+    relBuilder.push(ctx.lowerJoin.getLeft());
+    relBuilder.push(result);
+    relBuilder.join(ctx.upperJoin.getJoinType(), ctx.upperJoin.getCondition());
+    relBuilder.project(projections, ctx.upperJoin.getRowType().getFieldNames());
     call.transformTo(relBuilder.build());
 //    RelNode mergedJoin = mergeJoins(ctx.lowerJoin, newJoinRight, ctx.upperJoin.getLeft(), call.builder());
 //    List<RexNode> projects = new ArrayList<>();
