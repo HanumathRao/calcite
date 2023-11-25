@@ -17,6 +17,7 @@
 package org.apache.calcite.rel.rules;
 
 import org.apache.calcite.plan.RelOptRuleCall;
+import org.apache.calcite.plan.RelOptUtil;
 import org.apache.calcite.plan.RelRule;
 import org.apache.calcite.rel.RelNode;
 import org.apache.calcite.rel.core.Aggregate;
@@ -26,7 +27,11 @@ import org.apache.calcite.rel.core.JoinRelType;
 import org.apache.calcite.rel.core.Project;
 import org.apache.calcite.rel.logical.LogicalJoin;
 import org.apache.calcite.rel.logical.LogicalProject;
+import org.apache.calcite.rel.type.RelDataTypeField;
+import org.apache.calcite.rex.RexBuilder;
 import org.apache.calcite.rex.RexNode;
+import org.apache.calcite.rex.RexProgramBuilder;
+import org.apache.calcite.rex.RexUtil;
 import org.apache.calcite.tools.RelBuilder;
 
 import org.apache.calcite.util.Pair;
@@ -89,29 +94,44 @@ public class LeftJoinReduceRule
     return builder.push(left).push(right).join(lj.getJoinType(), lj.getCondition()).build();
   }
 
-  Pair<Pair<Map<Integer, Integer>, Map<Integer, Integer>>, RelNode>
-  merge(Aggregate lagg, Aggregate uagg,
+  Pair<RelNode, RelNode> merge(Aggregate lagg, Aggregate uagg,
       RelNode input, RelBuilder builder,
       Pair<Map<Integer, Integer>, Map<Integer, Integer>> inputMap) {
     List<AggregateCall> calls = new ArrayList<>();
+    List<RexNode> projects = new ArrayList<>();
+    RexBuilder rexBuilder = builder.getRexBuilder();
 
     //prepare lowerAgg aggregate calls list.
-    Map<Integer, Integer> leftAggMap =
-        prepareAggCalls(lagg, inputMap.left, calls, lagg.getGroupCount());
+    prepareAggCalls(lagg, inputMap.left, calls);
+    for (int i=0;i<calls.size();i++) {
+      AggregateCall call = calls.get(i);
+      projects.add(rexBuilder.makeInputRef(call.getType(), i + lagg.getGroupCount()));
+    }
+    int leftSize = calls.size();
 
     //prepare upperAgg aggregate calls list.
-    Map<Integer, Integer> rightAggMap =
-        prepareAggCalls(uagg, inputMap.right, calls, uagg.getGroupCount());
+    prepareAggCalls(uagg, inputMap.right, calls);
+    for (int i=0;i<lagg.getGroupCount();i++) {
+      RelDataTypeField field = lagg.getRowType().getFieldList().get(i);
+      projects.add(rexBuilder.makeInputRef(field.getType(), i));
+    }
 
-    return Pair.of(Pair.of(leftAggMap, rightAggMap),
-        builder.push(input).aggregate(builder.groupKey(lagg.getGroupSet().toArray()), calls).build());
+    for (int i=leftSize;i<calls.size();i++) {
+      AggregateCall call = calls.get(i);
+      projects.add(rexBuilder.makeInputRef(call.getType(), i+lagg.getGroupCount()));
+    }
+
+    RelNode joinRightChild = builder.push(input)
+        .aggregate(builder.groupKey(lagg.getGroupSet().toArray()), calls)
+        .build();
+
+    RelNode project = builder.push(joinRightChild).project(projects).build();
+    return Pair.of(joinRightChild, project);
   }
 
-  private static
-  Map<Integer, Integer> prepareAggCalls(Aggregate agg,
+  private static void prepareAggCalls(Aggregate agg,
       Map<Integer, Integer> inputMap,
-      List<AggregateCall> calls, int startIdx) {
-    Map<Integer, Integer> colMap = new HashMap<>();
+      List<AggregateCall> calls) {
     final Mappings.TargetMapping lowerTargetMap =
         Mappings.target(inputMap,
             inputMap.size(), agg.getRowType().getFieldCount());
@@ -120,9 +140,7 @@ public class LeftJoinReduceRule
     for (int i=0;i<laggAggregateCalls.size();i++) {
       AggregateCall aggregateCall = laggAggregateCalls.get(i);
       calls.add(aggregateCall.transform(lowerTargetMap));
-      colMap.put(startIdx + i, startIdx + calls.size() - 1);
     }
-    return colMap;
   }
 
   Pair<Pair<Map<Integer, Integer>, Map<Integer, Integer>>, RelNode>
@@ -155,8 +173,7 @@ public class LeftJoinReduceRule
     return colMap;
   }
 
-  Pair<Pair<Map<Integer, Integer>, Map<Integer, Integer>>, RelNode>
-  merge(Config.Context ctx, RelNode input, RelBuilder builder) {
+  Pair<RelNode, RelNode> merge(Config.Context ctx, RelNode input, RelBuilder builder) {
 
     Pair<Pair<Map<Integer, Integer>,
       Map<Integer, Integer>>, RelNode> mergedProjResult =
@@ -171,16 +188,28 @@ public class LeftJoinReduceRule
   @Override public void onMatch(RelOptRuleCall call) {
     Config.Context ctx = config.ContextSupplier().apply(call);
     RelBuilder builder = call.builder();
-    Pair<Pair<Map<Integer, Integer>, Map<Integer, Integer>>, RelNode> newJoinRight = merge(ctx, ctx.lowerJoinAggProject.getInput(), builder);
-    RelNode mergedJoin = mergeJoins(ctx.lowerJoin, newJoinRight.right, ctx.upperJoin.getLeft(), call.builder());
-    List<RexNode> projects = new ArrayList<>();
-    List<RexNode> original = call.builder().getRexBuilder().identityProjects(mergedJoin.getRowType());
-    projects.add(original.get(0));
-    projects.add(original.get(2));
-    projects.add(original.get(1));
-    projects.add(original.get(3));
-    RelNode upperProj = call.builder().push(mergedJoin).project(projects).build();
-    call.transformTo(upperProj);
+    Pair<RelNode, RelNode> result = merge(ctx, ctx.lowerJoinAggProject.getInput(), builder);
+    ctx.projectBetweenJoins.getProjects()
+    final Pair<Join, List<RexNode>> joinAndProjections =
+        RelOptUtil.pullProjectOnJoin(call, ctx.upperJoin, ctx.upperJoin.getJoinType(),
+            ctx.projectBetweenJoins, result.right instanceof Project ? (Project)result.right: null,
+            ctx.lowerJoin.getLeft(), result.left);
+
+
+    // finally, create the projection on top of the join
+    final RelBuilder relBuilder = call.builder();
+    relBuilder.push(joinAndProjections.left);
+    relBuilder.project(joinAndProjections.right, ctx.upperJoin.getRowType().getFieldNames());
+    call.transformTo(relBuilder.build());
+//    RelNode mergedJoin = mergeJoins(ctx.lowerJoin, newJoinRight, ctx.upperJoin.getLeft(), call.builder());
+//    List<RexNode> projects = new ArrayList<>();
+//    List<RexNode> original = call.builder().getRexBuilder().identityProjects(mergedJoin.getRowType());
+//    projects.add(original.get(0));
+//    projects.add(original.get(2));
+//    projects.add(original.get(1));
+//    projects.add(original.get(3));
+//    RelNode upperProj = call.builder().push(mergedJoin).project(projects).build();
+//    call.transformTo(upperProj);
   }
 
   public interface Config extends RelRule.Config {
@@ -227,7 +256,7 @@ public class LeftJoinReduceRule
     Function<RelOptRuleCall, Context> context =
         call -> {
           Context ctx =
-              new Context(call.rel(0), call.rel(2),
+              new Context(call.rel(2), call.rel(0),
               call.rel(4),
               call.rel(6),
               call.rel(5),
@@ -268,7 +297,7 @@ public class LeftJoinReduceRule
     Function<RelOptRuleCall, Context> context =
         call -> {
           Context ctx =
-              new Context(call.rel(0), call.rel(2),
+              new Context(call.rel(2), call.rel(0),
               call.rel(4),
               call.rel(6),
               call.rel(5),
@@ -299,7 +328,7 @@ public class LeftJoinReduceRule
     Function<RelOptRuleCall, Context> context =
         call -> {
           Context ctx =
-              new Context(call.rel(0), call.rel(2),
+              new Context(call.rel(2), call.rel(0),
               call.rel(4),
               call.rel(6),
               call.rel(5),

@@ -29,23 +29,13 @@ import org.apache.calcite.rel.core.Project;
 import org.apache.calcite.rel.core.RelFactories.ProjectFactory;
 import org.apache.calcite.rel.logical.LogicalJoin;
 import org.apache.calcite.rel.logical.LogicalProject;
-import org.apache.calcite.rel.type.RelDataType;
-import org.apache.calcite.rel.type.RelDataTypeField;
-import org.apache.calcite.rex.RexBuilder;
-import org.apache.calcite.rex.RexLocalRef;
 import org.apache.calcite.rex.RexNode;
-import org.apache.calcite.rex.RexProgram;
-import org.apache.calcite.rex.RexProgramBuilder;
-import org.apache.calcite.sql.validate.SqlValidatorUtil;
 import org.apache.calcite.tools.RelBuilder;
 import org.apache.calcite.tools.RelBuilderFactory;
 import org.apache.calcite.util.Pair;
 
-import org.checkerframework.checker.nullness.qual.Nullable;
 import org.immutables.value.Value;
 
-import java.util.ArrayList;
-import java.util.Collections;
 import java.util.List;
 
 import static java.util.Objects.requireNonNull;
@@ -167,120 +157,16 @@ public class JoinProjectTransposeRule
       }
     }
 
-    // Construct two RexPrograms and combine them.  The bottom program
-    // is a join of the projection expressions from the left and/or
-    // right projects that feed into the join.  The top program contains
-    // the join condition.
+    final Pair<Join, List<RexNode>> joinAndProjections =
+        RelOptUtil.pullProjectOnJoin(call, join, joinType,
+            leftProject, rightProject,
+            leftJoinChild, rightJoinChild);
 
-    // Create a row type representing a concatenation of the inputs
-    // underneath the projects that feed into the join.  This is the input
-    // into the bottom RexProgram.  Note that the join type is an inner
-    // join because the inputs haven't actually been joined yet.
-    final RelDataType joinChildrenRowType =
-        SqlValidatorUtil.deriveJoinRowType(
-            leftJoinChild.getRowType(),
-            rightJoinChild.getRowType(),
-            JoinRelType.INNER,
-            join.getCluster().getTypeFactory(),
-            null,
-            Collections.emptyList());
-
-    // Create projection expressions, combining the projection expressions
-    // from the projects that feed into the join.  For the RHS projection
-    // expressions, shift them to the right by the number of fields on
-    // the LHS.  If the join input was not a projection, simply create
-    // references to the inputs.
-    final int nProjExprs = join.getRowType().getFieldCount();
-    final List<Pair<RexNode, String>> projects = new ArrayList<>();
-    final RexBuilder rexBuilder = join.getCluster().getRexBuilder();
-
-    createProjectExprs(
-        leftProject,
-        leftJoinChild,
-        0,
-        rexBuilder,
-        joinChildrenRowType.getFieldList(),
-        projects);
-
-    final List<RelDataTypeField> leftFields =
-        leftJoinChild.getRowType().getFieldList();
-    final int nFieldsLeft = leftFields.size();
-    createProjectExprs(
-        rightProject,
-        rightJoinChild,
-        nFieldsLeft,
-        rexBuilder,
-        joinChildrenRowType.getFieldList(),
-        projects);
-
-    final List<RelDataType> projTypes = new ArrayList<>();
-    for (int i = 0; i < nProjExprs; i++) {
-      projTypes.add(projects.get(i).left.getType());
-    }
-    RelDataType projRowType =
-        rexBuilder.getTypeFactory().createStructType(
-            projTypes,
-            Pair.right(projects));
-
-    // create the RexPrograms and merge them
-    final RexProgram bottomProgram =
-        RexProgram.create(
-            joinChildrenRowType,
-            Pair.left(projects),
-            null,
-            projRowType,
-            rexBuilder);
-    final RexProgramBuilder topProgramBuilder =
-        new RexProgramBuilder(
-            projRowType,
-            rexBuilder);
-    topProgramBuilder.addIdentity();
-    topProgramBuilder.addCondition(join.getCondition());
-    final RexProgram topProgram = topProgramBuilder.getProgram();
-    final RexProgram mergedProgram =
-        RexProgramBuilder.mergePrograms(
-            topProgram,
-            bottomProgram,
-            rexBuilder);
-
-    // expand out the join condition and construct a new LogicalJoin that
-    // directly references the join children without the intervening
-    // ProjectRels
-    final RexNode newCondition =
-        mergedProgram.expandLocalRef(
-            requireNonNull(mergedProgram.getCondition(),
-                () -> "mergedProgram.getCondition() for " + mergedProgram));
-    final Join newJoin =
-        join.copy(join.getTraitSet(), newCondition,
-            leftJoinChild, rightJoinChild, join.getJoinType(),
-            join.isSemiJoinDone());
-
-    // expand out the new projection expressions; if the join is an
-    // outer join, modify the expressions to reference the join output
-    final List<RexNode> newProjExprs = new ArrayList<>();
-    final List<RexLocalRef> projList = mergedProgram.getProjectList();
-    final List<RelDataTypeField> newJoinFields =
-        newJoin.getRowType().getFieldList();
-    final int nJoinFields = newJoinFields.size();
-    int[] adjustments = new int[nJoinFields];
-    for (int i = 0; i < nProjExprs; i++) {
-      RexNode newExpr = mergedProgram.expandLocalRef(projList.get(i));
-      if (joinType.isOuterJoin()) {
-        newExpr =
-            newExpr.accept(
-                new RelOptUtil.RexInputConverter(
-                    rexBuilder,
-                    joinChildrenRowType.getFieldList(),
-                    newJoinFields,
-                    adjustments));
-      }
-      newProjExprs.add(newExpr);
-    }
 
     // finally, create the projection on top of the join
     final RelBuilder relBuilder = call.builder();
-    relBuilder.push(newJoin);
-    relBuilder.project(newProjExprs, join.getRowType().getFieldNames());
+    relBuilder.push(joinAndProjections.left);
+    relBuilder.project(joinAndProjections.right, join.getRowType().getFieldNames());
     // if the join was outer, we might need a cast after the
     // projection to fix differences wrt nullability of fields
     if (joinType.isOuterJoin()) {
@@ -320,61 +206,6 @@ public class JoinProjectTransposeRule
       Project project,
       boolean leftChild) {
     return project.getInput();
-  }
-
-  /**
-   * Creates projection expressions corresponding to one of the inputs into
-   * the join.
-   *
-   * @param project            the projection input into the join (if it exists)
-   * @param joinChild          the child of the projection input (if there is a
-   *                           projection); otherwise, this is the join input
-   * @param adjustmentAmount   the amount the expressions need to be shifted by
-   * @param rexBuilder         rex builder
-   * @param joinChildrenFields concatenation of the fields from the left and
-   *                           right join inputs (once the projections have been
-   *                           removed)
-   * @param projects           Projection expressions &amp; names to be created
-   */
-  protected void createProjectExprs(
-      @Nullable Project project,
-      RelNode joinChild,
-      int adjustmentAmount,
-      RexBuilder rexBuilder,
-      List<RelDataTypeField> joinChildrenFields,
-      List<Pair<RexNode, String>> projects) {
-    List<RelDataTypeField> childFields =
-        joinChild.getRowType().getFieldList();
-    if (project != null) {
-      List<Pair<RexNode, String>> namedProjects =
-          project.getNamedProjects();
-      int nChildFields = childFields.size();
-      int[] adjustments = new int[nChildFields];
-      for (int i = 0; i < nChildFields; i++) {
-        adjustments[i] = adjustmentAmount;
-      }
-      for (Pair<RexNode, String> pair : namedProjects) {
-        RexNode e = pair.left;
-        if (adjustmentAmount != 0) {
-          // shift the references by the adjustment amount
-          e =
-              e.accept(
-                  new RelOptUtil.RexInputConverter(rexBuilder, childFields,
-                      joinChildrenFields, adjustments));
-        }
-        projects.add(Pair.of(e, pair.right));
-      }
-    } else {
-      // no projection; just create references to the inputs
-      for (int i = 0; i < childFields.size(); i++) {
-        final RelDataTypeField field = childFields.get(i);
-        projects.add(
-            Pair.of(
-                rexBuilder.makeInputRef(field.getType(),
-                    i + adjustmentAmount),
-                field.getName()));
-      }
-    }
   }
 
   /** Rule configuration. */
