@@ -524,8 +524,7 @@ class RelOptRulesTest extends RelOptTestBase {
     sql(sql).withDecorrelate(true)
         .withTrim(true)
         .withExpand(true)
-        .withPreRule(CoreRules.PROJECT_MERGE)
-        .withRule(LeftJoinReduceRule.Config.DEFAULT_WITH_PROJECT_PROJECT.toRule())
+        .withRule(LeftJoinReduceRule.Config.DEFAULT_WITH_PROJECT_PROJECT.toRule(), CoreRules.PROJECT_MERGE)
         .check();
   }
 
