@@ -3181,7 +3181,7 @@ public abstract class RelOptUtil {
     }
   }
 
-  public static Pair<Join, List<RexNode>> pullProjectOnJoin(RelOptRuleCall call, Join join, JoinRelType joinType,
+  public static Pair<Join, List<RexNode>> pullProjectOnJoin(Join join, JoinRelType joinType,
       Project leftProject, Project rightProject, RelNode leftJoinChild, RelNode rightJoinChild) {
     // Construct two RexPrograms and combine them.  The bottom program
     // is a join of the projection expressions from the left and/or

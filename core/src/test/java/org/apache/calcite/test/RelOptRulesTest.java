@@ -519,12 +519,13 @@ class RelOptRulesTest extends RelOptTestBase {
   }
 
   @Test void testLeftJoinReduceRule() {
-    final String sql = "select (select count(*) from dept where dept.deptno = emp.deptno)," +
-        " (select min(name) from dept where dept.deptno = emp.deptno) from emp";
+    final String sql = "select (select count(*) from dept where dept.deptno = emp.deptno),"
+        + " (select min(name) from dept where dept.deptno = emp.deptno) from emp";
     sql(sql).withDecorrelate(true)
         .withTrim(true)
         .withExpand(true)
-        .withRule(LeftJoinReduceRule.Config.DEFAULT_WITH_PROJECT_PROJECT.toRule(), CoreRules.PROJECT_MERGE)
+        .withRule(LeftJoinReduceRule.Config.DEFAULT_WITH_PROJECT_PROJECT.toRule(),
+            CoreRules.PROJECT_MERGE)
         .check();
   }
 

@@ -38,8 +38,6 @@ import org.immutables.value.Value;
 
 import java.util.List;
 
-import static java.util.Objects.requireNonNull;
-
 /**
  * Planner rule that matches a
  * {@link org.apache.calcite.rel.core.Join} one of whose inputs is a
@@ -158,7 +156,7 @@ public class JoinProjectTransposeRule
     }
 
     final Pair<Join, List<RexNode>> joinAndProjections =
-        RelOptUtil.pullProjectOnJoin(call, join, joinType,
+        RelOptUtil.pullProjectOnJoin(join, joinType,
             leftProject, rightProject,
             leftJoinChild, rightJoinChild);
 

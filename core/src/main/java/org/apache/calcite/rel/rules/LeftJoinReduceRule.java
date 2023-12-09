@@ -27,29 +27,24 @@ import org.apache.calcite.rel.core.JoinRelType;
 import org.apache.calcite.rel.core.Project;
 import org.apache.calcite.rel.logical.LogicalJoin;
 import org.apache.calcite.rel.logical.LogicalProject;
-import org.apache.calcite.rel.type.RelDataType;
-import org.apache.calcite.rel.type.RelDataTypeField;
 import org.apache.calcite.rex.RexBuilder;
 import org.apache.calcite.rex.RexNode;
-import org.apache.calcite.rex.RexProgramBuilder;
 import org.apache.calcite.rex.RexUtil;
 import org.apache.calcite.tools.RelBuilder;
-
 import org.apache.calcite.util.Pair;
-
 import org.apache.calcite.util.mapping.Mappings;
 
 import org.immutables.value.Value;
 
 import java.util.ArrayList;
 import java.util.HashMap;
-import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
-import java.util.Set;
 import java.util.function.Function;
-import java.util.stream.Collectors;
-import java.util.stream.IntStream;
+
+/**
+ * Rule to merge two aggregate nodes which are right side of the join.
+ */
 
 @Value.Enclosing
 public class LeftJoinReduceRule
@@ -62,7 +57,7 @@ public class LeftJoinReduceRule
   }
 
   @Override public boolean matches(RelOptRuleCall call) {
-    Config.Context ctx = config.ContextSupplier().apply(call);
+    Config.Context ctx = config.contextSupplier().apply(call);
     return ctx.lowerJoinAggProject.getInput() == ctx.upperJoinAggProject.getInput();
   }
 
@@ -75,7 +70,7 @@ public class LeftJoinReduceRule
 
     //prepare lowerAgg aggregate calls list.
     prepareAggCalls(lagg, inputMap.left, calls);
-    for (int i=0;i<calls.size();i++) {
+    for (int i = 0; i < calls.size(); i++) {
       AggregateCall call = calls.get(i);
       projects.add(rexBuilder.makeInputRef(call.getType(), i + lagg.getGroupCount()));
     }
@@ -97,14 +92,14 @@ public class LeftJoinReduceRule
             inputMap.size(), agg.getRowType().getFieldCount());
 
     List<AggregateCall> laggAggregateCalls = agg.getAggCallList();
-    for (int i=0;i<laggAggregateCalls.size();i++) {
+    for (int i = 0; i < laggAggregateCalls.size(); i++) {
       AggregateCall aggregateCall = laggAggregateCalls.get(i);
       calls.add(aggregateCall.transform(lowerTargetMap));
     }
   }
 
-  Pair<Pair<Map<Integer, Integer>, Map<Integer, Integer>>, RelNode>
-  merge(Project lpj, Project upj,
+  Pair<Pair<Map<Integer, Integer>,
+      Map<Integer, Integer>>, RelNode> merge(Project lpj, Project upj,
       RelNode input, RelBuilder builder) {
     List<RexNode> rexNodes = new ArrayList<>();
     Map<RexNode, Integer> duplicateRexNodes = new HashMap<>();
@@ -120,7 +115,7 @@ public class LeftJoinReduceRule
       List<RexNode> rexNodes, Map<RexNode, Integer> duplicateRexNodes) {
     Map<Integer, Integer> colMap = new HashMap<>();
     List<RexNode> upjs = project.getProjects();
-    for (int i=0;i<upjs.size();i++) {
+    for (int i = 0; i < upjs.size(); i++) {
       RexNode rexNode = upjs.get(i);
       if (duplicateRexNodes.containsKey(rexNode)) {
         colMap.put(i, duplicateRexNodes.get(rexNode));
@@ -136,7 +131,7 @@ public class LeftJoinReduceRule
   RelNode merge(Config.Context ctx, RelNode input, RelBuilder builder) {
 
     Pair<Pair<Map<Integer, Integer>,
-      Map<Integer, Integer>>, RelNode> mergedProjResult =
+        Map<Integer, Integer>>, RelNode> mergedProjResult =
         merge(ctx.lowerJoinAggProject, ctx.upperJoinAggProject, input, builder);
 
     return merge(ctx.lowerJoinAgg,
@@ -146,33 +141,36 @@ public class LeftJoinReduceRule
   }
 
   @Override public void onMatch(RelOptRuleCall call) {
-    Config.Context ctx = config.ContextSupplier().apply(call);
+    Config.Context ctx = config.contextSupplier().apply(call);
     RelBuilder builder = call.builder();
     RelNode result = merge(ctx, ctx.lowerJoinAggProject.getInput(), builder);
 
     final Pair<Join, List<RexNode>> joinAndProjections =
-        RelOptUtil.pullProjectOnJoin(call, ctx.upperJoin, ctx.upperJoin.getJoinType(),
+        RelOptUtil.pullProjectOnJoin(ctx.upperJoin, ctx.upperJoin.getJoinType(),
             ctx.projectBetweenJoins,
             null,
             ctx.lowerJoin, ctx.upperJoinAgg);
 
     Map<Integer, Integer> fieldMap = new HashMap<>();
-    int i=0;
-    for (;i<ctx.lowerJoin.getRowType().getFieldCount();i++) {
+    int i = 0;
+    for (; i < ctx.lowerJoin.getRowType().getFieldCount(); i++) {
       fieldMap.put(i, i);
     }
-    for (int j=0;j < ctx.lowerJoinAgg.getGroupCount();j++,i++) {
-      fieldMap.put(i, j+ctx.lowerJoin.getLeft().getRowType().getFieldCount());
+    for (int j = 0; j < ctx.lowerJoinAgg.getGroupCount(); j++, i++) {
+      fieldMap.put(i, j + ctx.lowerJoin.getLeft().getRowType().getFieldCount());
     }
 
-    for (int j=ctx.upperJoinAgg.getGroupCount();j<ctx.upperJoinAgg.getRowType().getFieldCount();j++) {
-      fieldMap.put(i++, j+ctx.lowerJoin.getRowType().getFieldCount()-1);
+    for (int j = ctx.upperJoinAgg.getGroupCount();
+         j < ctx.upperJoinAgg.getRowType().getFieldCount(); j++) {
+      fieldMap.put(i++, j + ctx.lowerJoin.getRowType().getFieldCount() - 1);
     }
 
     Mappings.TargetMapping mapping =
         Mappings.target(fieldMap,
-            ctx.lowerJoin.getLeft().getRowType().getFieldCount() + 2 * ctx.lowerJoinAgg.getRowType().getFieldCount(),
-            ctx.lowerJoin.getLeft().getRowType().getFieldCount() + 2 * ctx.lowerJoinAgg.getRowType().getFieldCount());
+            ctx.lowerJoin.getLeft().getRowType().getFieldCount()
+                + 2 * ctx.lowerJoinAgg.getRowType().getFieldCount(),
+            ctx.lowerJoin.getLeft().getRowType().getFieldCount()
+                + 2 * ctx.lowerJoinAgg.getRowType().getFieldCount());
 
     List<RexNode> projections = RexUtil.apply(mapping, joinAndProjections.right);
     // finally, create the projection on top of the join
@@ -184,8 +182,14 @@ public class LeftJoinReduceRule
     call.transformTo(relBuilder.build());
   }
 
+  /**
+   * Config for the merge join agg rule.
+   */
   public interface Config extends RelRule.Config {
 
+    /**
+     * Context class.
+     */
     class Context {
       Aggregate lowerJoinAgg;
       Aggregate upperJoinAgg;
@@ -195,7 +199,9 @@ public class LeftJoinReduceRule
       Project upperJoinAggProject;
       Project projectBetweenJoins;
 
-      Context(Join lj, Join uj, Aggregate lja, Aggregate uja, Project ljap, Project ujap, Project pbjoins) {
+      Context(Join lj, Join uj,
+          Aggregate lja, Aggregate uja,
+          Project ljap, Project ujap, Project pbjoins) {
         this.lowerJoin = lj;
         this.upperJoin = uj;
         this.lowerJoinAgg = lja;
@@ -205,27 +211,32 @@ public class LeftJoinReduceRule
         this.projectBetweenJoins = pbjoins;
       }
     }
-    Function<RelOptRuleCall, Context> ContextSupplier();
+    Function<RelOptRuleCall, Context> contextSupplier();
 
 
     Config DEFAULT = ImmutableLeftJoinReduceRule.JoinAggWithNoProjConfig.of()
         .withOperandFor(LogicalJoin.class);
 
-    Config DEFAULT_WITH_PROJECT = ImmutableLeftJoinReduceRule.JoinAggWithOneProjConfig.of()
-        .withOperandFor(LogicalProject.class, LogicalJoin.class);
+    Config DEFAULT_WITH_PROJECT =
+        ImmutableLeftJoinReduceRule.JoinAggWithOneProjConfig.of()
+            .withOperandFor(LogicalProject.class, LogicalJoin.class);
 
-    Config DEFAULT_WITH_PROJECT_PROJECT = ImmutableLeftJoinReduceRule.JoinAggWithProjectsConfig.of()
-        .withOperandFor(LogicalProject.class, LogicalJoin.class);
+    Config DEFAULT_WITH_PROJECT_PROJECT =
+        ImmutableLeftJoinReduceRule.JoinAggWithProjectsConfig.of()
+            .withOperandFor(LogicalProject.class, LogicalJoin.class);
 
     @Override default LeftJoinReduceRule toRule() {
       return new LeftJoinReduceRule(this);
     }
   }
 
+  /**
+   * Config for the join agg with project.
+   */
   @Value.Immutable
   public interface JoinAggWithProjectsConfig extends Config {
 
-    Function<RelOptRuleCall, Context> context =
+    Function<RelOptRuleCall, Context> CONTEXT =
         call -> {
           Context ctx =
               new Context(call.rel(2), call.rel(0),
@@ -237,36 +248,45 @@ public class LeftJoinReduceRule
           return ctx;
         };
 
-    @Override default Function<RelOptRuleCall, Context> ContextSupplier() {
-      return context;
+    @Override default Function<RelOptRuleCall, Context> contextSupplier() {
+      return CONTEXT;
     }
 
-    default LeftJoinReduceRule.Config withOperandFor(Class<? extends Project> projectClass, Class<? extends Join> joinClass) {
+    default LeftJoinReduceRule.Config withOperandFor(Class<? extends Project> projectClass,
+        Class<? extends Join> joinClass) {
       return withOperandSupplier(b0 ->
           b0.operand(joinClass).predicate(j -> j.getJoinType() == JoinRelType.LEFT)
               .inputs(
-                  bp -> bp.operand(projectClass).oneInput(b2 -> b2.operand(joinClass).predicate(j -> j.getJoinType() == JoinRelType.LEFT)
-                      .inputs(b -> b.operand(RelNode.class).anyInputs(),
-                          bp1 -> bp1.operand(Aggregate.class).oneInput(bap -> bap.operand(Project.class).anyInputs()))),
-                  bp1 -> bp1.operand(Aggregate.class).oneInput(bp -> bp.operand(Project.class).anyInputs())))
+                  bp -> bp.operand(projectClass).oneInput(b2 ->
+                      b2.operand(joinClass).predicate(j -> j.getJoinType() == JoinRelType.LEFT)
+                          .inputs(b -> b.operand(RelNode.class).anyInputs(),
+                              bp1 -> bp1.operand(Aggregate.class).oneInput(bap ->
+                                  bap.operand(Project.class).anyInputs()))),
+                  bp1 -> bp1.operand(Aggregate.class).oneInput(bp
+                      -> bp.operand(Project.class).anyInputs())))
           .as(LeftJoinReduceRule.Config.class);
     }
   }
 
+  /**
+   * Config for the join agg with no project.
+   */
   @Value.Immutable
   interface JoinAggWithNoProjConfig extends Config {
 
     default LeftJoinReduceRule.Config withOperandFor(Class<? extends Join> joinClass) {
       return withOperandSupplier(b0 ->
           b0.operand(joinClass).predicate(j -> j.getJoinType() == JoinRelType.LEFT)
-              .inputs(b2 -> b2.operand(joinClass).predicate(j -> j.getJoinType() == JoinRelType.LEFT)
-                      .inputs(b -> b.operand(RelNode.class).anyInputs(),
-                          b -> b.operand(Aggregate.class).anyInputs()),
+              .inputs(
+                  b2 -> b2.operand(joinClass).predicate(j ->
+                          j.getJoinType() == JoinRelType.LEFT).inputs(b ->
+                          b.operand(RelNode.class).anyInputs(),
+                      b -> b.operand(Aggregate.class).anyInputs()),
                   b -> b.operand(Aggregate.class).anyInputs()))
           .as(LeftJoinReduceRule.Config.class);
     }
 
-    Function<RelOptRuleCall, Context> context =
+    Function<RelOptRuleCall, Context> CONTEXT =
         call -> {
           Context ctx =
               new Context(call.rel(2), call.rel(0),
@@ -278,26 +298,31 @@ public class LeftJoinReduceRule
           return ctx;
         };
 
-    @Override default Function<RelOptRuleCall, Context> ContextSupplier() {
-      return context;
+    @Override default Function<RelOptRuleCall, Context> contextSupplier() {
+      return CONTEXT;
     }
   }
 
+  /**
+   * Config for join agg with one project.
+   */
   @Value.Immutable
   interface JoinAggWithOneProjConfig extends Config {
 
-    default LeftJoinReduceRule.Config withOperandFor(Class<? extends Project> projectClass, Class<? extends Join> joinClass) {
+    default LeftJoinReduceRule.Config withOperandFor(Class<? extends Project> projectClass,
+        Class<? extends Join> joinClass) {
       return withOperandSupplier(b0 ->
           b0.operand(joinClass).predicate(j -> j.getJoinType() == JoinRelType.LEFT)
               .inputs(
-                  bp -> bp.operand(projectClass).oneInput(b2 -> b2.operand(joinClass).predicate(j -> j.getJoinType() == JoinRelType.LEFT)
-                      .inputs(b -> b.operand(RelNode.class).anyInputs(),
-                          bp1 -> bp1.operand(Aggregate.class).anyInputs())),
+                  bp -> bp.operand(projectClass).oneInput(b2 ->
+                      b2.operand(joinClass).predicate(j -> j.getJoinType() == JoinRelType.LEFT)
+                          .inputs(b -> b.operand(RelNode.class).anyInputs(),
+                              bp1 -> bp1.operand(Aggregate.class).anyInputs())),
                   bp1 -> bp1.operand(Aggregate.class).anyInputs()))
           .as(LeftJoinReduceRule.Config.class);
     }
 
-    Function<RelOptRuleCall, Context> context =
+    Function<RelOptRuleCall, Context> CONTEXT =
         call -> {
           Context ctx =
               new Context(call.rel(2), call.rel(0),
@@ -309,8 +334,8 @@ public class LeftJoinReduceRule
           return ctx;
         };
 
-    @Override default Function<RelOptRuleCall, Context> ContextSupplier() {
-      return context;
+    @Override default Function<RelOptRuleCall, Context> contextSupplier() {
+      return CONTEXT;
     }
   }
 }

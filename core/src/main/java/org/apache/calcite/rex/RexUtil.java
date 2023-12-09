@@ -23,7 +23,6 @@ import org.apache.calcite.plan.RelOptUtil;
 import org.apache.calcite.rel.RelCollation;
 import org.apache.calcite.rel.RelCollations;
 import org.apache.calcite.rel.RelFieldCollation;
-import org.apache.calcite.rel.RelNode;
 import org.apache.calcite.rel.core.Filter;
 import org.apache.calcite.rel.core.Join;
 import org.apache.calcite.rel.core.Project;
@@ -70,7 +69,6 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 import java.util.function.Predicate;
-import java.util.stream.Collectors;
 
 import static com.google.common.collect.ImmutableList.toImmutableList;
 
@@ -226,31 +224,6 @@ public class RexUtil {
     default:
       return false;
     }
-  }
-
-  public static Pair<List<RexNode>, List<RexNode>> splitProjects(final RelNode input, List<RexNode> nodes) {
-    List<RexNode> first = new ArrayList<>();
-    List<RexNode> second = new ArrayList<>();
-    for (RexNode node: nodes) {
-      final RelOptUtil.InputReferencedVisitor visitor =
-          new RelOptUtil.InputReferencedVisitor();
-      List<RexNode> nds = new ArrayList<>();
-      nds.add(node);
-      visitor.visitEach(nds);
-      boolean allFromInput = true;
-      for (int ind: visitor.inputPosReferenced) {
-        if (ind >= input.getRowType().getFieldCount()) {
-          allFromInput = false;
-          break;
-        }
-      }
-      if (allFromInput) {
-        first.add(node);
-      } else {
-        second.add(node);
-      }
-    }
-    return Pair.of(first, second);
   }
 
   /**
