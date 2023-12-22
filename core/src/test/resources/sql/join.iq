@@ -637,4 +637,14 @@ select empno as two, * from emp natural join dept;
 
 !ok
 
+select emp.empno, s.sal from (select 7369 as empno, 10000 sal ) s inner join emp on emp.empno = s.empno;
++-------+-------+
+| EMPNO | SAL   |
++-------+-------+
+|  7369 | 10000 |
++-------+-------+
+(1 row)
+
+!ok
+
 # End join.iq
