@@ -25,11 +25,13 @@ import org.apache.calcite.rel.core.Join;
 import org.apache.calcite.rel.core.JoinRelType;
 import org.apache.calcite.rel.core.Values;
 import org.apache.calcite.rel.logical.LogicalValues;
+import org.apache.calcite.rex.RexBuilder;
 import org.apache.calcite.rex.RexInputRef;
 import org.apache.calcite.rex.RexLiteral;
 import org.apache.calcite.rex.RexNode;
 import org.apache.calcite.rex.RexShuttle;
 import org.apache.calcite.rex.RexUtil;
+import org.apache.calcite.sql.fun.SqlStdOperatorTable;
 import org.apache.calcite.tools.RelBuilder;
 
 import org.immutables.value.Value;
@@ -113,8 +115,7 @@ public abstract class PruneSingleValueRules {
       return new PruneSingleValueRules.PruneSingleValueRule(this) {
         @Override public void onMatch(RelOptRuleCall call) {
           final Join join = call.rel(0);
-          if (join.getJoinType() == JoinRelType.LEFT
-              || join.getJoinType() == JoinRelType.RIGHT
+          if (join.getJoinType() == JoinRelType.RIGHT
               || join.getJoinType() == JoinRelType.FULL) {
             return;
           }
@@ -124,11 +125,19 @@ public abstract class PruneSingleValueRules {
           BitSet bitSet = new BitSet(join.getRowType().getFieldCount());
           bitSet.set(join.getLeft().getRowType().getFieldCount(),
               join.getRowType().getFieldCount());
-          RexNode condition =
+          final RexNode condition =
               new ReplaceExprWithConstValue(bitSet,
                   values.tuples.get(0),
                   -1 * join.getLeft().getRowType().getFieldCount()).go(join.getCondition());
-          List<RexNode> rexLiterals = values.tuples.get(0).stream().collect(Collectors.toList());
+          RexBuilder rexBuilder = relBuilder.getRexBuilder();
+          List<RexNode> rexLiterals = null;
+          if (join.getJoinType() == JoinRelType.LEFT) {
+            rexLiterals = values.tuples.get(0).stream().map(lit ->
+                rexBuilder.makeCall(SqlStdOperatorTable.CASE, condition,
+                    lit, rexBuilder.makeNullLiteral(lit.getType()))).collect(Collectors.toList());
+          } else {
+            rexLiterals = values.tuples.get(0).stream().collect(Collectors.toList());
+          }
           List<RexNode> projects = new ArrayList<>();
           relBuilder.push(right)
               .filter(condition);
@@ -160,9 +169,10 @@ public abstract class PruneSingleValueRules {
     @Override default PruneSingleValueRules.PruneSingleValueRule toRule() {
       return new PruneSingleValueRules.PruneSingleValueRule(this) {
         @Override public void onMatch(RelOptRuleCall call) {
+          final RelBuilder relBuilder = call.builder();
           final Correlate corr = call.rel(0);
-          final RelNode left = call.rel(1);
-          RelBuilder b = call.builder();
+          final Values values = call.rel(1);
+          final RelNode right = call.rel(2);
           final RelNode newRel;
           switch (corr.getJoinType()) {
           case LEFT:
@@ -170,15 +180,29 @@ public abstract class PruneSingleValueRules {
             break;
           case INNER:
           case SEMI:
-            newRel = b.push(corr).empty().build();
+            BitSet bitSet = new BitSet(corr.getRowType().getFieldCount());
+            bitSet.set(0, corr.getLeft().getRowType().getFieldCount());
+            List<RexNode> rexLiterals = values.tuples.get(0).stream().collect(Collectors.toList());
+            List<RexNode> projects = new ArrayList<>();
+            relBuilder.push(right);
+            List<RexNode> rexNodes = right
+                .getRowType()
+                .getFieldList()
+                .stream().map(fld ->
+                    relBuilder.field(fld.getIndex())).collect(Collectors.toList());
+            projects.addAll(rexLiterals);
+            projects.addAll(rexNodes);
+            newRel = relBuilder.project(projects).build();
             break;
           case ANTI:
-            newRel = left;
+            newRel = right;
             break;
           default:
             throw new IllegalStateException("Correlate does not support " + corr.getJoinType());
           }
-          call.transformTo(newRel);
+          if (newRel != null) {
+            call.transformTo(newRel);
+          }
         }
       };
     }
@@ -199,8 +223,10 @@ public abstract class PruneSingleValueRules {
     @Override default PruneSingleValueRules.PruneSingleValueRule toRule() {
       return new PruneSingleValueRules.PruneSingleValueRule(this) {
         @Override public void onMatch(RelOptRuleCall call) {
+          final RelBuilder relBuilder = call.builder();
           final Correlate corr = call.rel(0);
           final RelNode left = call.rel(1);
+          final Values values = call.rel(2);
           RelBuilder b = call.builder();
           final RelNode newRel;
           switch (corr.getJoinType()) {
@@ -209,7 +235,19 @@ public abstract class PruneSingleValueRules {
             break;
           case INNER:
           case SEMI:
-            newRel = b.push(corr).empty().build();
+            BitSet bitSet = new BitSet(corr.getRowType().getFieldCount());
+            bitSet.set(0, corr.getLeft().getRowType().getFieldCount());
+            List<RexNode> rexLiterals = values.tuples.get(0).stream().collect(Collectors.toList());
+            List<RexNode> projects = new ArrayList<>();
+            relBuilder.push(left);
+            List<RexNode> rexNodes = left
+                .getRowType()
+                .getFieldList()
+                .stream().map(fld ->
+                    relBuilder.field(fld.getIndex())).collect(Collectors.toList());
+            projects.addAll(rexLiterals);
+            projects.addAll(rexNodes);
+            newRel = relBuilder.project(projects).build();
             break;
           case ANTI:
             newRel = left;
@@ -217,7 +255,9 @@ public abstract class PruneSingleValueRules {
           default:
             throw new IllegalStateException("Correlate does not support " + corr.getJoinType());
           }
-          call.transformTo(newRel);
+          if (newRel != null) {
+            call.transformTo(newRel);
+          }
         }
       };
     }
@@ -265,25 +305,32 @@ public abstract class PruneSingleValueRules {
         @Override public void onMatch(RelOptRuleCall call) {
           final Join join = call.rel(0);
           if (join.getJoinType() == JoinRelType.LEFT
-              || join.getJoinType() == JoinRelType.RIGHT
               || join.getJoinType() == JoinRelType.FULL) {
             return;
           }
           final Values values = call.rel(1);
           final RelNode right = call.rel(2);
           final RelBuilder relBuilder = call.builder();
+          RexBuilder rexBuilder = relBuilder.getRexBuilder();
           BitSet bitSet = new BitSet(join.getRowType().getFieldCount());
           bitSet.set(0, join.getLeft().getRowType().getFieldCount());
           RexNode condition =
               new ReplaceExprWithConstValue(bitSet,
                   values.tuples.get(0),
                   0).go(join.getCondition());
-          List<RexNode> rexLiterals = values.tuples.get(0).stream().collect(Collectors.toList());
+          final RexNode shiftedCond =
+              RexUtil.shift(condition, -1 * join.getLeft().getRowType().getFieldCount());
+          List<RexNode> rexLiterals = null;
+          if (join.getJoinType() == JoinRelType.RIGHT) {
+            rexLiterals = values.tuples.get(0).stream().map(lit ->
+                rexBuilder.makeCall(SqlStdOperatorTable.CASE, shiftedCond,
+                    lit, rexBuilder.makeNullLiteral(lit.getType()))).collect(Collectors.toList());
+          } else {
+            rexLiterals = values.tuples.get(0).stream().collect(Collectors.toList());
+          }
           List<RexNode> projects = new ArrayList<>();
           relBuilder.push(right)
-              .filter(
-                  RexUtil.shift(condition,
-                  -1 * join.getLeft().getRowType().getFieldCount()));
+              .filter(shiftedCond);
           List<RexNode> rexNodes = right
               .getRowType()
               .getFieldList()
