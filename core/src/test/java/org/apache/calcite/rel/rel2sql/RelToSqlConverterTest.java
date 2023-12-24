@@ -1333,6 +1333,29 @@ class RelToSqlConverterTest {
     assertThat(sqlString, notNullValue());
   }
 
+  @Test void testGenerateNumbersWithNull() {
+    final Function<RelBuilder, RelNode> relFn = builder -> builder
+        .values(new String[] { "i" }, 1, 2, null, 3)
+        .transientScan("DELTA")
+        .filter(
+            builder.call(SqlStdOperatorTable.LESS_THAN,
+                builder.field(0),
+                builder.literal(3)))
+        .project(
+            builder.call(SqlStdOperatorTable.PLUS,
+                builder.field(0),
+                builder.literal(1)))
+        .repeatUnion("DELTA", true)
+        .build();
+    final SqlDialect dialect = DatabaseProduct.CALCITE.getDialect();
+    final RelNode root = relFn.apply(relBuilder());
+    final RelToSqlConverter converter = new RelToSqlConverter(dialect);
+    final SqlNode sqlNode = converter.visitRoot(root).asStatement();
+    final String sqlString = sqlNode.accept(new SqlShuttle())
+        .toSqlString(dialect).getSql();
+    assertThat(sqlString, notNullValue());
+  }
+
   @Test void testAntiJoin() {
     final RelBuilder builder = relBuilder();
     final RelNode root = builder
