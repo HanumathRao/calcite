@@ -37,6 +37,7 @@ import org.apache.calcite.rel.core.JoinRelType;
 import org.apache.calcite.rel.core.Match;
 import org.apache.calcite.rel.core.Minus;
 import org.apache.calcite.rel.core.Project;
+import org.apache.calcite.rel.core.RepeatUnion;
 import org.apache.calcite.rel.core.Sample;
 import org.apache.calcite.rel.core.Sort;
 import org.apache.calcite.rel.core.TableFunctionScan;
@@ -80,6 +81,7 @@ import org.apache.calcite.sql.SqlSelect;
 import org.apache.calcite.sql.SqlTableRef;
 import org.apache.calcite.sql.SqlUpdate;
 import org.apache.calcite.sql.SqlUtil;
+import org.apache.calcite.sql.SqlWith;
 import org.apache.calcite.sql.fun.SqlInternalOperators;
 import org.apache.calcite.sql.fun.SqlSingleValueAggFunction;
 import org.apache.calcite.sql.fun.SqlStdOperatorTable;
@@ -439,6 +441,13 @@ public class RelToSqlConverter extends SqlImplementor
       builder.setWhere(builder.context.toSql(null, e.getCondition()));
       return builder.result();
     }
+  }
+
+  public Result visit(RepeatUnion repeatUnion) {
+    final Result leftResult = visitInput(repeatUnion, 0).resetAlias();
+    final Result rightResult = visitInput(repeatUnion, 1).resetAlias();
+    SqlWith sqlWith = new SqlWith(SqlParserPos.ZERO, new SqlNodeList(Collections.emptyList(), SqlParserPos.ZERO), leftResult.node);
+    return result(sqlWith, leftResult, rightResult);
   }
 
   /** Visits a Project; called by {@link #dispatch} via reflection. */
