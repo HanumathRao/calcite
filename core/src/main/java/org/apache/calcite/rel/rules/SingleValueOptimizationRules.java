@@ -32,12 +32,12 @@ import org.apache.calcite.rex.RexShuttle;
 import org.apache.calcite.rex.RexUtil;
 import org.apache.calcite.sql.fun.SqlStdOperatorTable;
 import org.apache.calcite.tools.RelBuilder;
+import org.apache.calcite.util.ImmutableBitSet;
 
 import org.checkerframework.checker.nullness.qual.Nullable;
 import org.immutables.value.Value;
 
 import java.util.ArrayList;
-import java.util.BitSet;
 import java.util.List;
 import java.util.function.BiFunction;
 import java.util.function.Predicate;
@@ -72,12 +72,12 @@ public abstract class SingleValueOptimizationRules {
    */
   private static class SingleValueRelTransformer {
 
-    private Join join;
-    private RelNode relNode;
-    private Predicate<Join> cannotTransform;
-    private BiFunction<RexNode, List<RexNode>, List<RexNode>> litTransformer;
-    private boolean valuesAsLeftChild;
-    private List<RexNode> literals;
+    private final Join join;
+    private final RelNode relNode;
+    private final Predicate<Join> cannotTransform;
+    private final BiFunction<RexNode, List<RexNode>, List<RexNode>> litTransformer;
+    private final boolean valuesAsLeftChild;
+    private final List<RexNode> literals;
 
     protected SingleValueRelTransformer(
         Join join, List<RexNode> rexNodes, RelNode otherNode,
@@ -95,7 +95,6 @@ public abstract class SingleValueOptimizationRules {
       if (cannotTransform.test(join)) {
         return null;
       }
-      BitSet bitSet = new BitSet(join.getRowType().getFieldCount());
       int end = valuesAsLeftChild
           ? join.getLeft().getRowType().getFieldCount()
           : join.getRowType().getFieldCount();
@@ -103,8 +102,7 @@ public abstract class SingleValueOptimizationRules {
       int start = valuesAsLeftChild
           ? 0
           : join.getLeft().getRowType().getFieldCount();
-
-      bitSet.set(start, end);
+      ImmutableBitSet bitSet = ImmutableBitSet.range(start, end);
       RexNode trueNode = relBuilder.getRexBuilder().makeLiteral(true);
       final RexNode filterCondition =
           new ReplaceExprWithConstValue(bitSet,
@@ -141,10 +139,10 @@ public abstract class SingleValueOptimizationRules {
    */
   private static class ReplaceExprWithConstValue extends RexShuttle {
 
-    private final BitSet bitSet;
+    private final ImmutableBitSet bitSet;
     private final List<RexNode> fieldValues;
     private final int offset;
-    ReplaceExprWithConstValue(BitSet bitSet, List<RexNode> values, int offset) {
+    ReplaceExprWithConstValue(ImmutableBitSet bitSet, List<RexNode> values, int offset) {
       this.bitSet = bitSet;
       this.fieldValues = values;
       this.offset = offset;
@@ -181,11 +179,39 @@ public abstract class SingleValueOptimizationRules {
             rexBuilder.makeCall(SqlStdOperatorTable.CASE, condition,
                 lit, rexBuilder.makeNullLiteral(lit.getType()))).collect(Collectors.toList());
       default:
-        return (condition, rexLiterals) -> rexLiterals.stream().collect(Collectors.toList());
+        return (condition, rexLiterals) -> new ArrayList<>(rexLiterals);
       }
     }
 
-    static final Predicate<Join> elibilityPredicate(boolean isLeft) {
+    protected void onMatch(RelOptRuleCall call, Values values,
+        @Nullable Project project, Join join,
+        RelNode other, boolean isLeft) {
+      Predicate<Join> predicate = elibilityPredicate(isLeft);
+      List<RexNode> rexNodes;
+      if (project != null) {
+        ImmutableBitSet bitSet = ImmutableBitSet.range(0, values.getRowType().getFieldCount());
+        RexShuttle shuttle =
+            new ReplaceExprWithConstValue(bitSet,
+                    new ArrayList<>(values.getTuples().get(0)),
+                0);
+
+        rexNodes = project.getProjects().stream()
+            .map(shuttle::apply)
+            .collect(Collectors.toList());
+      } else {
+        rexNodes = new ArrayList<>(values.tuples.get(0));
+      }
+      RelBuilder relBuilder = call.builder();
+      RelNode transformed =
+          new SingleValueRelTransformer(join, rexNodes, other,
+              predicate, isLeft, getRexTransformer(relBuilder.getRexBuilder(),
+              join.getJoinType())).transform(relBuilder);
+      if (transformed != null) {
+        call.transformTo(transformed);
+      }
+    }
+
+    static Predicate<Join> elibilityPredicate(boolean isLeft) {
       if (isLeft) {
         return jn -> jn.getJoinType() == JoinRelType.LEFT
             || jn.getJoinType() == JoinRelType.FULL
@@ -202,7 +228,7 @@ public abstract class SingleValueOptimizationRules {
     }
 
     /** Rule configuration. */
-    public interface Config extends RelRule.Config {
+    protected interface Config extends RelRule.Config {
       @Override PruneSingleValueRule toRule();
     }
   }
@@ -220,19 +246,10 @@ public abstract class SingleValueOptimizationRules {
     @Override default SingleValueOptimizationRules.PruneSingleValueRule toRule() {
       return new SingleValueOptimizationRules.PruneSingleValueRule(this) {
         @Override public void onMatch(RelOptRuleCall call) {
-          Predicate<Join> predicate = elibilityPredicate(false);
           final Join join = call.rel(0);
           final Values values = call.rel(2);
-          final RelNode right = call.rel(1);
-          final RelBuilder relBuilder = call.builder();
-          RelNode transformed =
-              new SingleValueRelTransformer(join,
-                  values.tuples.get(0).stream().collect(Collectors.toList()), right,
-                  predicate, false, getRexTransformer(relBuilder.getRexBuilder(),
-                  join.getJoinType())).transform(relBuilder);
-          if (transformed != null) {
-            call.transformTo(transformed);
-          }
+          final RelNode other = call.rel(1);
+          onMatch(call, values, null, join, other, false);
         }
       };
     }
@@ -251,19 +268,10 @@ public abstract class SingleValueOptimizationRules {
     @Override default SingleValueOptimizationRules.PruneSingleValueRule toRule() {
       return new SingleValueOptimizationRules.PruneSingleValueRule(this) {
         @Override public void onMatch(RelOptRuleCall call) {
-          Predicate<Join> predicate = elibilityPredicate(true);
           final Join join = call.rel(0);
           final Values values = call.rel(1);
-          final RelNode right = call.rel(2);
-          final RelBuilder relBuilder = call.builder();
-          RelNode transformed =
-              new SingleValueRelTransformer(join,
-                  values.tuples.get(0).stream().collect(Collectors.toList()), right,
-                  predicate, true, getRexTransformer(relBuilder.getRexBuilder(),
-                  join.getJoinType())).transform(relBuilder);
-          if (transformed != null) {
-            call.transformTo(transformed);
-          }
+          final RelNode other = call.rel(2);
+          onMatch(call, values, null, join, other, true);
         }
       };
     }
@@ -284,31 +292,11 @@ public abstract class SingleValueOptimizationRules {
     @Override default SingleValueOptimizationRules.PruneSingleValueRule toRule() {
       return new SingleValueOptimizationRules.PruneSingleValueRule(this) {
         @Override public void onMatch(RelOptRuleCall call) {
-          Predicate<Join> predicate = elibilityPredicate(true);
-          Join join = call.rel(0);
-          Project project = call.rel(1);
-          Values values = call.rel(2);
-          RelNode other = call.rel(3);
-          BitSet bitSet = new BitSet();
-          bitSet.set(0, values.getRowType().getFieldCount());
-          RexShuttle shuttle =
-              new ReplaceExprWithConstValue(bitSet,
-                  values.getTuples().get(0).stream().collect(Collectors.toList()),
-                  0);
-
-          List<RexNode> rexNodes =
-              project.getProjects().stream()
-                  .map(proj -> shuttle.apply(proj))
-                  .collect(Collectors.toList());
-
-          RelBuilder relBuilder = call.builder();
-          RelNode transformed =
-              new SingleValueRelTransformer(join, rexNodes, other,
-                  predicate, true, getRexTransformer(relBuilder.getRexBuilder(),
-                  join.getJoinType())).transform(relBuilder);
-          if (transformed != null) {
-            call.transformTo(transformed);
-          }
+          final Join join = call.rel(0);
+          final Project project = call.rel(1);
+          final Values values = call.rel(2);
+          final RelNode other = call.rel(3);
+          onMatch(call, values, project, join, other, true);
         }
       };
     }
@@ -329,31 +317,11 @@ public abstract class SingleValueOptimizationRules {
     @Override default SingleValueOptimizationRules.PruneSingleValueRule toRule() {
       return new SingleValueOptimizationRules.PruneSingleValueRule(this) {
         @Override public void onMatch(RelOptRuleCall call) {
-          Predicate<Join> predicate = elibilityPredicate(false);
-          Join join = call.rel(0);
-          RelNode other = call.rel(1);
-          Project project = call.rel(2);
-          Values values = call.rel(3);
-          RelBuilder relBuilder = call.builder();
-          BitSet bitSet = new BitSet();
-          bitSet.set(0, values.getRowType().getFieldCount());
-          RexShuttle shuttle =
-              new ReplaceExprWithConstValue(bitSet,
-                  values.getTuples().get(0).stream().collect(Collectors.toList()),
-                  0);
-
-          List<RexNode> rexNodes =
-              project.getProjects().stream()
-                  .map(proj -> shuttle.apply(proj))
-                  .collect(Collectors.toList());
-          RelNode transformed =
-              new SingleValueRelTransformer(join,
-                  rexNodes, other,
-                  predicate, false, getRexTransformer(relBuilder.getRexBuilder(),
-                  join.getJoinType())).transform(relBuilder);
-          if (transformed != null) {
-            call.transformTo(transformed);
-          }
+          final Join join = call.rel(0);
+          final RelNode other = call.rel(1);
+          final Project project = call.rel(2);
+          final Values values = call.rel(3);
+          onMatch(call, values, project, join, other, false);
         }
       };
     }
