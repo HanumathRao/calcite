@@ -44,33 +44,33 @@ import java.util.function.Predicate;
 import java.util.stream.Collectors;
 
 /**
- * Collection of rules which simplify sections of query plan which are known to
- * produce single row.
+ * Collection of rules which simplify joins which have one of their input as constant relations
+ * {@link Values} that produce a single row.
  *
- * <p>Conventionally, the way to represent a single row relational expression is
+ * <p>Conventionally, the way to represent a single row constant relational expression is
  * with a {@link Values} that has one tuple.
  *
  * @see LogicalValues#createOneRow
  */
-public abstract class SingleValueOptimizationRules {
+public abstract class SingleValuesOptimizationRules {
 
   public static final RelOptRule JOIN_LEFT_INSTANCE =
-      SingleValueOptimizationRules.JoinLeftSingleRuleConfig.DEFAULT.toRule();
+      SingleValuesOptimizationRules.JoinLeftSingleRuleConfig.DEFAULT.toRule();
 
   public static final RelOptRule JOIN_RIGHT_INSTANCE =
-      SingleValueOptimizationRules.JoinRightSingleRuleConfig.DEFAULT.toRule();
+      SingleValuesOptimizationRules.JoinRightSingleRuleConfig.DEFAULT.toRule();
 
   public static final RelOptRule JOIN_LEFT_PROJECT_INSTANCE =
-      SingleValueOptimizationRules.JoinLeftSingleValueRuleWithExprConfig.DEFAULT.toRule();
+      SingleValuesOptimizationRules.JoinLeftSingleValueRuleWithExprConfig.DEFAULT.toRule();
 
   public static final RelOptRule JOIN_RIGHT_PROJECT_INSTANCE =
-      SingleValueOptimizationRules.JoinRightSingleValueRuleWithExprConfig.DEFAULT.toRule();
+      SingleValuesOptimizationRules.JoinRightSingleValueRuleWithExprConfig.DEFAULT.toRule();
 
   /**
-   * Transformer class to transform a single value nodes on either side of the join.
-   * This transformer contains the common code for all the SingleValueJoin rules.
+   * Transformer class to transform a Join rel node tree with single constant row {@link Values}
+   * on either side of the Join to a simplified tree without a Join rel node.
    */
-  private static class SingleValueRelTransformer {
+  private static class SingleValuesRelTransformer {
 
     private final Join join;
     private final RelNode relNode;
@@ -79,7 +79,21 @@ public abstract class SingleValueOptimizationRules {
     private final boolean valuesAsLeftChild;
     private final List<RexNode> literals;
 
-    protected SingleValueRelTransformer(
+    /**
+     * A transformer object which transforms a Join rel node tree with constant relation
+     * node as one of its input to a rel node tree without a Join.
+     *
+     * @param join Join which is eligible for removal.
+     * @param rexNodes List of the expressions that are part of Project
+     * @param otherNode RelNode which is other side of the Join (apart from Values node)
+     * @param nonTransformable Predicate to check if the given Join is transformable or not.
+     * @param isValuesLeftChild TRUE if Values is left child of join, FALSE otherwise.
+     * @param litTransformer A transformer function supplied by the caller.
+     *                       This function is specific to Join Type.
+     *                       LEFT/ RIGHT => has logic to produce null values for unmatched rows.
+     *                       INNER => produce the rexLiterals specified in the Values node.
+     */
+    protected SingleValuesRelTransformer(
         Join join, List<RexNode> rexNodes, RelNode otherNode,
         Predicate<Join> nonTransformable, boolean isValuesLeftChild,
         BiFunction<RexNode, List<RexNode>, List<RexNode>> litTransformer) {
@@ -91,6 +105,12 @@ public abstract class SingleValueOptimizationRules {
       this.literals = rexNodes;
     }
 
+    /**
+     * A transform function which removes the joins when eligibility criteria is met.
+     *
+     * @param relBuilder Relation Builder supplied by the planner framework.
+     * @return Simplified relNode tree by removing Join.
+     */
     public @Nullable RelNode transform(RelBuilder relBuilder) {
       if (cannotTransform.test(join)) {
         return null;
@@ -142,6 +162,15 @@ public abstract class SingleValueOptimizationRules {
     private final ImmutableBitSet bitSet;
     private final List<RexNode> fieldValues;
     private final int offset;
+
+    /**
+     * A RexShuttle replacer which replaces an inputRefs with corresponding
+     * constant values.
+     *
+     * @param bitSet A bitmap to track indices of the inputRef that gets replaced.
+     * @param values Constant values that are used to replace inputRefs.
+     * @param offset offset to be applied for the inputRef index to get the constant values.
+     */
     ReplaceExprWithConstValue(ImmutableBitSet bitSet, List<RexNode> values, int offset) {
       this.bitSet = bitSet;
       this.fieldValues = values;
@@ -183,10 +212,24 @@ public abstract class SingleValueOptimizationRules {
       }
     }
 
+    /**
+     * onMatch function contains common optimization logic for all the
+     * SingleValueOptimization rules. It simplifies the rel node tree by
+     * removing a Join node and creating a required filter as applicable.
+     * In case of the LEFT/RIGHT joins, a case expression which produce NULL
+     * values for non-matching rows will be created as part of a Project node.
+     *
+     * @param call A RelOptRuleCall object
+     * @param values A constant relation node which produces a single row.
+     * @param project A project node which has dynamic constants (can be null).
+     * @param join A join node which will get removed.
+     * @param other A node on the other side of the join (apart from Values)
+     * @param isLeft Whether a Values node is on the Left side or the right side of the Join.
+     */
     protected void onMatch(RelOptRuleCall call, Values values,
         @Nullable Project project, Join join,
         RelNode other, boolean isLeft) {
-      Predicate<Join> predicate = elibilityPredicate(isLeft);
+      Predicate<Join> predicate = eligibilityPredicate(isLeft);
       List<RexNode> rexNodes;
       if (project != null) {
         ImmutableBitSet bitSet = ImmutableBitSet.range(0, values.getRowType().getFieldCount());
@@ -203,7 +246,7 @@ public abstract class SingleValueOptimizationRules {
       }
       RelBuilder relBuilder = call.builder();
       RelNode transformed =
-          new SingleValueRelTransformer(join, rexNodes, other,
+          new SingleValuesRelTransformer(join, rexNodes, other,
               predicate, isLeft, getRexTransformer(relBuilder.getRexBuilder(),
               join.getJoinType())).transform(relBuilder);
       if (transformed != null) {
@@ -211,7 +254,7 @@ public abstract class SingleValueOptimizationRules {
       }
     }
 
-    static Predicate<Join> elibilityPredicate(boolean isLeft) {
+    static Predicate<Join> eligibilityPredicate(boolean isLeft) {
       if (isLeft) {
         return jn -> jn.getJoinType() == JoinRelType.LEFT
             || jn.getJoinType() == JoinRelType.FULL
@@ -243,8 +286,8 @@ public abstract class SingleValueOptimizationRules {
                 b2 -> b2.operand(Values.class).predicate(Values::isSingleValue).noInputs()))
         .withDescription("PruneJoinSingleValue(right)");
 
-    @Override default SingleValueOptimizationRules.PruneSingleValueRule toRule() {
-      return new SingleValueOptimizationRules.PruneSingleValueRule(this) {
+    @Override default SingleValuesOptimizationRules.PruneSingleValueRule toRule() {
+      return new SingleValuesOptimizationRules.PruneSingleValueRule(this) {
         @Override public void onMatch(RelOptRuleCall call) {
           final Join join = call.rel(0);
           final Values values = call.rel(2);
@@ -265,8 +308,8 @@ public abstract class SingleValueOptimizationRules {
                 b2 -> b2.operand(RelNode.class).anyInputs()))
         .withDescription("PruneJoinSingleValueRule(left)");
 
-    @Override default SingleValueOptimizationRules.PruneSingleValueRule toRule() {
-      return new SingleValueOptimizationRules.PruneSingleValueRule(this) {
+    @Override default SingleValuesOptimizationRules.PruneSingleValueRule toRule() {
+      return new SingleValuesOptimizationRules.PruneSingleValueRule(this) {
         @Override public void onMatch(RelOptRuleCall call) {
           final Join join = call.rel(0);
           final Values values = call.rel(1);
@@ -278,7 +321,8 @@ public abstract class SingleValueOptimizationRules {
   }
 
   /** Configuration for a rule that simplifies join node with a project on a constant row
-   *  on its left input. */
+   *  on its left input. A project node shows up for use cases with dynamic constants like
+   *  current_timestamp(dynamic constants are not RexLiteral so cannot be part of Values node).*/
   @Value.Immutable
   interface JoinLeftSingleValueRuleWithExprConfig extends PruneSingleValueRule.Config {
     JoinLeftSingleValueRuleWithExprConfig DEFAULT =
@@ -289,8 +333,8 @@ public abstract class SingleValueOptimizationRules {
                 b2 -> b2.operand(RelNode.class).anyInputs()))
         .withDescription("PruneJoinSingleValueRuleWithExpr(left)");
 
-    @Override default SingleValueOptimizationRules.PruneSingleValueRule toRule() {
-      return new SingleValueOptimizationRules.PruneSingleValueRule(this) {
+    @Override default SingleValuesOptimizationRules.PruneSingleValueRule toRule() {
+      return new SingleValuesOptimizationRules.PruneSingleValueRule(this) {
         @Override public void onMatch(RelOptRuleCall call) {
           final Join join = call.rel(0);
           final Project project = call.rel(1);
@@ -303,7 +347,8 @@ public abstract class SingleValueOptimizationRules {
   }
 
   /** Configuration for a rule that simplifies join node with a project on a constant row
-   *  on its right input. */
+   *  on its right input. A project node shows up for use cases with dynamic constants like
+   *  current_timestamp(dynamic constants are not RexLiteral so cannot be part of Values node).*/
   @Value.Immutable
   interface JoinRightSingleValueRuleWithExprConfig extends PruneSingleValueRule.Config {
     JoinRightSingleValueRuleWithExprConfig DEFAULT =
@@ -314,8 +359,8 @@ public abstract class SingleValueOptimizationRules {
                     b21 -> b21.operand(Values.class).predicate(Values::isSingleValue).noInputs())))
         .withDescription("PruneJoinSingleValueRuleWithExpr(right)");
 
-    @Override default SingleValueOptimizationRules.PruneSingleValueRule toRule() {
-      return new SingleValueOptimizationRules.PruneSingleValueRule(this) {
+    @Override default SingleValuesOptimizationRules.PruneSingleValueRule toRule() {
+      return new SingleValuesOptimizationRules.PruneSingleValueRule(this) {
         @Override public void onMatch(RelOptRuleCall call) {
           final Join join = call.rel(0);
           final RelNode other = call.rel(1);
