@@ -68,14 +68,14 @@ public class LeftJoinReduceRule
     List<RexNode> projects = new ArrayList<>();
     RexBuilder rexBuilder = builder.getRexBuilder();
 
-    //prepare lowerAgg aggregate calls list.
+    // prepare lowerAgg aggregate calls list.
     prepareAggCalls(lagg, inputMap.left, calls);
     for (int i = 0; i < calls.size(); i++) {
       AggregateCall call = calls.get(i);
       projects.add(rexBuilder.makeInputRef(call.getType(), i + lagg.getGroupCount()));
     }
 
-    //prepare upperAgg aggregate calls list.
+    // prepare upperAgg aggregate calls list.
     prepareAggCalls(uagg, inputMap.right, calls);
 
     RelNode joinRightChild = builder.push(input)
