@@ -412,7 +412,7 @@ public class DruidRules {
       call.transformTo(newProject2);
     }
 
-    private static Pair<List<RexNode>, List<RexNode>> splitProjects(
+    private Pair<List<RexNode>, List<RexNode>> splitProjects(
         final RexBuilder rexBuilder, final RelNode input, List<RexNode> nodes) {
       final RelOptUtil.InputReferencedVisitor visitor =
           new RelOptUtil.InputReferencedVisitor();

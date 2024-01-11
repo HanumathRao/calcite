@@ -4660,6 +4660,48 @@ LogicalProject(EMPNO=[$0], ENAME=[$1], JOB=[$2], MGR=[$3], HIREDATE=[$4], SAL=[$
 ]]>
     </Resource>
   </TestCase>
+  <TestCase name="testFourLeftJoinReduceRule">
+    <Resource name="sql">
+      <![CDATA[select (select count(*) from dept where dept.deptno = emp.deptno), (select min(name) from dept where dept.deptno = emp.deptno), (select max(name) from dept where dept.deptno = emp.deptno), (select count(*) from dept where dept.deptno = emp.deptno) from emp]]>
+    </Resource>
+    <Resource name="planAfter">
+      <![CDATA[
+EnumerableProject(EXPR$0=[CASE(IS NULL($2), 0:BIGINT, $2)], EXPR$1=[$3], EXPR$2=[$4], EXPR$3=[CASE(IS NULL($5), 0:BIGINT, $5)])
+  EnumerableHashJoin(condition=[=($0, $1)], joinType=[left])
+    EnumerableProject(DEPTNO=[$7])
+      EnumerableTableScan(table=[[CATALOG, SALES, EMP]])
+    EnumerableProject(DEPTNO=[$0], EXPR$0=[$1], EXPR$00=[$2], EXPR$01=[$3], EXPR$02=[$1])
+      EnumerableAggregate(group=[{0}], EXPR$0=[COUNT()], EXPR$0=[MIN($1)], EXPR$0=[MAX($1)])
+        EnumerableTableScan(table=[[CATALOG, SALES, DEPT]])
+]]>
+    </Resource>
+    <Resource name="planBefore">
+      <![CDATA[
+LogicalProject(EXPR$0=[$1], EXPR$1=[$2], EXPR$2=[$3], EXPR$3=[CASE(IS NULL($5), 0:BIGINT, $5)])
+  LogicalJoin(condition=[=($0, $4)], joinType=[left])
+    LogicalProject(DEPTNO=[$0], EXPR$0=[$1], EXPR$00=[$2], EXPR$011=[$4])
+      LogicalJoin(condition=[=($0, $3)], joinType=[left])
+        LogicalProject(DEPTNO=[$0], EXPR$0=[$1], EXPR$010=[$3])
+          LogicalJoin(condition=[=($0, $2)], joinType=[left])
+            LogicalProject(DEPTNO=[$0], EXPR$0=[CASE(IS NULL($2), 0:BIGINT, $2)])
+              LogicalJoin(condition=[=($0, $1)], joinType=[left])
+                LogicalProject(DEPTNO=[$7])
+                  LogicalTableScan(table=[[CATALOG, SALES, EMP]])
+                LogicalAggregate(group=[{0}], EXPR$0=[COUNT()])
+                  LogicalProject(DEPTNO=[$0])
+                    LogicalTableScan(table=[[CATALOG, SALES, DEPT]])
+            LogicalAggregate(group=[{0}], EXPR$0=[MIN($1)])
+              LogicalProject(DEPTNO=[$0], NAME=[$1])
+                LogicalTableScan(table=[[CATALOG, SALES, DEPT]])
+        LogicalAggregate(group=[{0}], EXPR$0=[MAX($1)])
+          LogicalProject(DEPTNO=[$0], NAME=[$1])
+            LogicalTableScan(table=[[CATALOG, SALES, DEPT]])
+    LogicalAggregate(group=[{0}], EXPR$0=[COUNT()])
+      LogicalProject(DEPTNO=[$0])
+        LogicalTableScan(table=[[CATALOG, SALES, DEPT]])
+]]>
+    </Resource>
+  </TestCase>
   <TestCase name="testFullOuterJoinSimplificationToInner">
     <Resource name="sql">
       <![CDATA[select 1 from sales.dept d full outer join sales.emp e
@@ -6080,6 +6122,37 @@ LogicalProject(EMPNO=[$0])
 ]]>
     </Resource>
   </TestCase>
+  <TestCase name="testLeftJoinReduceRule">
+    <Resource name="sql">
+      <![CDATA[select (select count(*) from dept where dept.deptno = emp.deptno), (select min(name) from dept where dept.deptno = emp.deptno) from emp]]>
+    </Resource>
+    <Resource name="planAfter">
+      <![CDATA[
+LogicalProject(EXPR$0=[CASE(IS NULL($2), 0:BIGINT, $2)], EXPR$1=[$3])
+  LogicalJoin(condition=[=($0, $1)], joinType=[left])
+    LogicalProject(DEPTNO=[$7])
+      LogicalTableScan(table=[[CATALOG, SALES, EMP]])
+    LogicalAggregate(group=[{0}], EXPR$0=[COUNT()], EXPR$0=[MIN($1)])
+      LogicalTableScan(table=[[CATALOG, SALES, DEPT]])
+]]>
+    </Resource>
+    <Resource name="planBefore">
+      <![CDATA[
+LogicalProject(EXPR$0=[$1], EXPR$1=[$3])
+  LogicalJoin(condition=[=($0, $2)], joinType=[left])
+    LogicalProject(DEPTNO=[$0], EXPR$0=[CASE(IS NULL($2), 0:BIGINT, $2)])
+      LogicalJoin(condition=[=($0, $1)], joinType=[left])
+        LogicalProject(DEPTNO=[$7])
+          LogicalTableScan(table=[[CATALOG, SALES, EMP]])
+        LogicalAggregate(group=[{0}], EXPR$0=[COUNT()])
+          LogicalProject(DEPTNO=[$0])
+            LogicalTableScan(table=[[CATALOG, SALES, DEPT]])
+    LogicalAggregate(group=[{0}], EXPR$0=[MIN($1)])
+      LogicalProject(DEPTNO=[$0], NAME=[$1])
+        LogicalTableScan(table=[[CATALOG, SALES, DEPT]])
+]]>
+    </Resource>
+  </TestCase>
   <TestCase name="testLeftOuterJoinSimplificationToInner">
     <Resource name="sql">
       <![CDATA[select 1 from sales.dept d left outer join sales.emp e
@@ -7005,6 +7078,84 @@ LogicalProject(EMPNO=[$0], ENAME=[$1], JOB=[$2])
           LogicalProject(EMPNO=[$0], ENAME=[$1], JOB=[$2], $f3=[1])
             LogicalFilter(condition=[=($7, 30)])
               LogicalTableScan(table=[[CATALOG, SALES, EMP]])
+]]>
+    </Resource>
+  </TestCase>
+  <TestCase name="testMultiJoin">
+    <Resource name="sql">
+      <![CDATA[select (select count(*) from dept where dept.deptno = emp.deptno), (select min(name) from dept where dept.deptno = emp.deptno), (select max(name) from dept where dept.deptno = emp.deptno), (select count(*) from dept where dept.deptno = emp.deptno) from emp]]>
+    </Resource>
+    <Resource name="planAfter">
+      <![CDATA[
+LogicalProject(EXPR$0=[CASE(IS NULL($2), 0:BIGINT, $2)], EXPR$1=[$3], EXPR$2=[$4], EXPR$3=[CASE(IS NULL($5), 0:BIGINT, $5)])
+  LogicalJoin(condition=[=($0, $1)], joinType=[left])
+    LogicalProject(DEPTNO=[$7])
+      LogicalTableScan(table=[[CATALOG, SALES, EMP]])
+    LogicalProject(DEPTNO=[$0], EXPR$0=[$1], EXPR$00=[$2], EXPR$01=[$3], EXPR$02=[$1])
+      LogicalAggregate(group=[{0}], EXPR$0=[COUNT()], EXPR$0=[MIN($1)], EXPR$0=[MAX($1)])
+        LogicalTableScan(table=[[CATALOG, SALES, DEPT]])
+]]>
+    </Resource>
+    <Resource name="planBefore">
+      <![CDATA[
+LogicalProject(EXPR$0=[$1], EXPR$1=[$2], EXPR$2=[$3], EXPR$3=[CASE(IS NULL($5), 0:BIGINT, $5)])
+  LogicalJoin(condition=[=($0, $4)], joinType=[left])
+    LogicalProject(DEPTNO=[$0], EXPR$0=[$1], EXPR$00=[$2], EXPR$011=[$4])
+      LogicalJoin(condition=[=($0, $3)], joinType=[left])
+        LogicalProject(DEPTNO=[$0], EXPR$0=[$1], EXPR$010=[$3])
+          LogicalJoin(condition=[=($0, $2)], joinType=[left])
+            LogicalProject(DEPTNO=[$0], EXPR$0=[CASE(IS NULL($2), 0:BIGINT, $2)])
+              LogicalJoin(condition=[=($0, $1)], joinType=[left])
+                LogicalProject(DEPTNO=[$7])
+                  LogicalTableScan(table=[[CATALOG, SALES, EMP]])
+                LogicalAggregate(group=[{0}], EXPR$0=[COUNT()])
+                  LogicalProject(DEPTNO=[$0])
+                    LogicalTableScan(table=[[CATALOG, SALES, DEPT]])
+            LogicalAggregate(group=[{0}], EXPR$0=[MIN($1)])
+              LogicalProject(DEPTNO=[$0], NAME=[$1])
+                LogicalTableScan(table=[[CATALOG, SALES, DEPT]])
+        LogicalAggregate(group=[{0}], EXPR$0=[MAX($1)])
+          LogicalProject(DEPTNO=[$0], NAME=[$1])
+            LogicalTableScan(table=[[CATALOG, SALES, DEPT]])
+    LogicalAggregate(group=[{0}], EXPR$0=[COUNT()])
+      LogicalProject(DEPTNO=[$0])
+        LogicalTableScan(table=[[CATALOG, SALES, DEPT]])
+]]>
+    </Resource>
+  </TestCase>
+  <TestCase name="testMultiLeftJoinReduceRule">
+    <Resource name="sql">
+      <![CDATA[select (select count(*) from dept where dept.deptno = emp.deptno), (select min(name) from dept where dept.deptno = emp.deptno), (select max(name) from dept where dept.deptno = emp.deptno) from emp]]>
+    </Resource>
+    <Resource name="planAfter">
+      <![CDATA[
+LogicalProject(EXPR$0=[CASE(IS NULL($2), 0:BIGINT, $2)], EXPR$1=[$3], EXPR$2=[$4])
+  LogicalJoin(condition=[=($0, $1)], joinType=[left])
+    LogicalProject(DEPTNO=[$7])
+      LogicalTableScan(table=[[CATALOG, SALES, EMP]])
+    LogicalAggregate(group=[{0}], EXPR$0=[COUNT()], EXPR$0=[MIN($1)], EXPR$0=[MAX($1)])
+      LogicalTableScan(table=[[CATALOG, SALES, DEPT]])
+]]>
+    </Resource>
+    <Resource name="planBefore">
+      <![CDATA[
+LogicalProject(EXPR$0=[$1], EXPR$1=[$2], EXPR$2=[$4])
+  LogicalJoin(condition=[=($0, $3)], joinType=[left])
+    LogicalProject(DEPTNO=[$0], EXPR$0=[$1], EXPR$010=[$3])
+      LogicalJoin(condition=[=($0, $2)], joinType=[left])
+        LogicalProject(DEPTNO=[$0], EXPR$0=[CASE(IS NULL($2), 0:BIGINT, $2)])
+          LogicalJoin(condition=[=($0, $1)], joinType=[left])
+            LogicalProject(DEPTNO=[$7])
+              LogicalTableScan(table=[[CATALOG, SALES, EMP]])
+            LogicalAggregate(group=[{0}], EXPR$0=[COUNT()])
+              LogicalProject(DEPTNO=[$0])
+                LogicalTableScan(table=[[CATALOG, SALES, DEPT]])
+        LogicalAggregate(group=[{0}], EXPR$0=[MIN($1)])
+          LogicalProject(DEPTNO=[$0], NAME=[$1])
+            LogicalTableScan(table=[[CATALOG, SALES, DEPT]])
+    LogicalAggregate(group=[{0}], EXPR$0=[MAX($1)])
+      LogicalProject(DEPTNO=[$0], NAME=[$1])
+        LogicalTableScan(table=[[CATALOG, SALES, DEPT]])
 ]]>
     </Resource>
   </TestCase>
