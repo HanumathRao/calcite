@@ -27,7 +27,6 @@ import org.apache.calcite.rel.core.JoinRelType;
 import org.apache.calcite.rel.core.Project;
 import org.apache.calcite.rel.logical.LogicalJoin;
 import org.apache.calcite.rel.logical.LogicalProject;
-import org.apache.calcite.rex.RexBuilder;
 import org.apache.calcite.rex.RexNode;
 import org.apache.calcite.rex.RexUtil;
 import org.apache.calcite.tools.RelBuilder;
@@ -65,15 +64,8 @@ public class LeftJoinReduceRule
       RelNode input, RelBuilder builder,
       Pair<Map<Integer, Integer>, Map<Integer, Integer>> inputMap) {
     List<AggregateCall> calls = new ArrayList<>();
-    List<RexNode> projects = new ArrayList<>();
-    RexBuilder rexBuilder = builder.getRexBuilder();
-
     // prepare lowerAgg aggregate calls list.
     prepareAggCalls(lagg, inputMap.left, calls);
-    for (int i = 0; i < calls.size(); i++) {
-      AggregateCall call = calls.get(i);
-      projects.add(rexBuilder.makeInputRef(call.getType(), i + lagg.getGroupCount()));
-    }
 
     // prepare upperAgg aggregate calls list.
     prepareAggCalls(uagg, inputMap.right, calls);
