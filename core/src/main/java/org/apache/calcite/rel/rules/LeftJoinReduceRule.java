@@ -95,8 +95,8 @@ public class LeftJoinReduceRule
     RexNode op1 = upperCondOperands.get(1);
     RexNode lowerJoinCondition = ctx.lowerJoin.getCondition();
     final List<RexNode> lowerCondOperands = ((RexCall) lowerJoinCondition).getOperands();
-    RexNode op00 = upperCondOperands.get(0);
-    RexNode op01 = upperCondOperands.get(1);
+    RexNode op00 = lowerCondOperands.get(0);
+    RexNode op01 = lowerCondOperands.get(1);
     if (!(op0 instanceof RexInputRef
         && op1 instanceof RexInputRef
         && op00 instanceof RexInputRef
@@ -104,8 +104,8 @@ public class LeftJoinReduceRule
       return false;
     }
 
-    if (((RexInputRef) op0).getIndex() != ((RexInputRef) op00).getIndex()
-        || ((RexInputRef) op1).getIndex() != ((RexInputRef) op01).getIndex()) {
+    if (((RexInputRef) op0).getIndex() != ((RexInputRef) op00).getIndex()) {
+//        || ((RexInputRef) op1).getIndex() != ((RexInputRef) op01).getIndex()) {
       return false;
     }
     return true;
