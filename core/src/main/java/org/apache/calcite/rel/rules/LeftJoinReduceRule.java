@@ -16,6 +16,7 @@
  */
 package org.apache.calcite.rel.rules;
 
+import org.apache.calcite.plan.RelOptRule;
 import org.apache.calcite.plan.RelOptRuleCall;
 import org.apache.calcite.plan.RelOptUtil;
 import org.apache.calcite.plan.RelRule;
@@ -50,6 +51,15 @@ public class LeftJoinReduceRule
     extends RelRule<LeftJoinReduceRule.Config>
     implements TransformationRule {
 
+  public static final RelOptRule LEFT_JOIN_LEFT_JOIN_AGG_RULE =
+      Config.DEFAULT.toRule();
+
+  public static final RelOptRule LEFT_JOIN_PROJECT_LEFT_JOIN_AGG_RULE =
+      Config.DEFAULT_WITH_PROJECT.toRule();
+
+  public static final RelOptRule LEFT_JOIN_PROJECT_LEFT_JOIN_PROJECT_AGG_RULE =
+      Config.DEFAULT_WITH_PROJECT_PROJECT.toRule();
+
   /** Creates a ProjectJoinJoinRemoveRule. */
   protected LeftJoinReduceRule(Config config) {
     super(config);
@@ -57,6 +67,11 @@ public class LeftJoinReduceRule
 
   @Override public boolean matches(RelOptRuleCall call) {
     Config.Context ctx = config.contextSupplier().apply(call);
+    if (ctx.lowerJoinAggProject == null ||
+        ctx.upperJoinAggProject == null ||
+        ctx.projectBetweenJoins == null) {
+      return false;
+    }
     return ctx.lowerJoinAggProject.getInput() == ctx.upperJoinAggProject.getInput();
   }
 
@@ -263,6 +278,7 @@ public class LeftJoinReduceRule
                                   bap.operand(Project.class).anyInputs()))),
                   bp1 -> bp1.operand(Aggregate.class).oneInput(bp
                       -> bp.operand(Project.class).anyInputs())))
+          .withDescription("LeftJoinReduceRuleWithSingleProject")
           .as(LeftJoinReduceRule.Config.class);
     }
   }
@@ -282,18 +298,17 @@ public class LeftJoinReduceRule
                           .inputs(b -> b.operand(RelNode.class).anyInputs(),
                               b -> b.operand(Aggregate.class).anyInputs()),
                   b -> b.operand(Aggregate.class).anyInputs()))
+          .withDescription("LeftJoinReduceRuleWithNoProject")
           .as(LeftJoinReduceRule.Config.class);
     }
 
     Function<RelOptRuleCall, Context> CONTEXT =
         call -> {
           Context ctx =
-              new Context(call.rel(2), call.rel(0),
+              new Context(call.rel(1), call.rel(0),
+              call.rel(3),
               call.rel(4),
-              call.rel(6),
-              call.rel(5),
-              call.rel(7),
-              call.rel(1));
+              null, null, null);
           return ctx;
         };
 
@@ -318,6 +333,7 @@ public class LeftJoinReduceRule
                           .inputs(b -> b.operand(RelNode.class).anyInputs(),
                               bp1 -> bp1.operand(Aggregate.class).anyInputs())),
                   bp1 -> bp1.operand(Aggregate.class).anyInputs()))
+          .withDescription("LeftJoinReduceRuleWithOneProj")
           .as(LeftJoinReduceRule.Config.class);
     }
 
@@ -326,9 +342,8 @@ public class LeftJoinReduceRule
           Context ctx =
               new Context(call.rel(2), call.rel(0),
               call.rel(4),
-              call.rel(6),
               call.rel(5),
-              call.rel(7),
+              null, null,
               call.rel(1));
           return ctx;
         };
