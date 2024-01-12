@@ -28,8 +28,11 @@ import org.apache.calcite.rel.core.JoinRelType;
 import org.apache.calcite.rel.core.Project;
 import org.apache.calcite.rel.logical.LogicalJoin;
 import org.apache.calcite.rel.logical.LogicalProject;
+import org.apache.calcite.rex.RexCall;
+import org.apache.calcite.rex.RexInputRef;
 import org.apache.calcite.rex.RexNode;
 import org.apache.calcite.rex.RexUtil;
+import org.apache.calcite.sql.SqlKind;
 import org.apache.calcite.tools.RelBuilder;
 import org.apache.calcite.util.Pair;
 import org.apache.calcite.util.mapping.Mappings;
@@ -67,12 +70,45 @@ public class LeftJoinReduceRule
 
   @Override public boolean matches(RelOptRuleCall call) {
     Config.Context ctx = config.contextSupplier().apply(call);
-    if (ctx.lowerJoinAggProject == null ||
-        ctx.upperJoinAggProject == null ||
-        ctx.projectBetweenJoins == null) {
+    if (ctx.lowerJoinAggProject == null
+        || ctx.upperJoinAggProject == null
+        || ctx.projectBetweenJoins == null) {
+      return false;
+    }
+
+    if (!checkForJoinConditions(ctx)) {
       return false;
     }
     return ctx.lowerJoinAggProject.getInput() == ctx.upperJoinAggProject.getInput();
+  }
+
+  private boolean checkForJoinConditions(Config.Context ctx) {
+    // check for the both join conditions to have a simple equality
+    if (ctx.upperJoin.getCondition().getKind() != SqlKind.EQUALS
+        || ctx.lowerJoin.getCondition().getKind() != SqlKind.EQUALS) {
+      return false;
+    }
+
+    RexNode upperJoinCondition = ctx.upperJoin.getCondition();
+    final List<RexNode> upperCondOperands = ((RexCall) upperJoinCondition).getOperands();
+    RexNode op0 = upperCondOperands.get(0);
+    RexNode op1 = upperCondOperands.get(1);
+    RexNode lowerJoinCondition = ctx.lowerJoin.getCondition();
+    final List<RexNode> lowerCondOperands = ((RexCall) lowerJoinCondition).getOperands();
+    RexNode op00 = upperCondOperands.get(0);
+    RexNode op01 = upperCondOperands.get(1);
+    if (!(op0 instanceof RexInputRef
+        && op1 instanceof RexInputRef
+        && op00 instanceof RexInputRef
+        && op01 instanceof RexInputRef)) {
+      return false;
+    }
+
+    if (((RexInputRef) op0).getIndex() != ((RexInputRef) op00).getIndex()
+        || ((RexInputRef) op1).getIndex() != ((RexInputRef) op01).getIndex()) {
+      return false;
+    }
+    return true;
   }
 
   RelNode merge(Aggregate lagg, Aggregate uagg,
@@ -181,8 +217,8 @@ public class LeftJoinReduceRule
 
     RexNode condition =
         RexUtil.shift(ctx.upperJoin.getCondition(),
-            ctx.upperJoinAggProject.getRowType().getFieldCount(),
-        ctx.upperJoinAggProject.getRowType().getFieldCount()
+            ctx.projectBetweenJoins.getRowType().getFieldCount(),
+        ctx.projectBetweenJoins.getRowType().getFieldCount()
             - ctx.lowerJoin.getRowType().getFieldCount());
 
     List<RexNode> projections = RexUtil.apply(mapping, joinAndProjections.right);
