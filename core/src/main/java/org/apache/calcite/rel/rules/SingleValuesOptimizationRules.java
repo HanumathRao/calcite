@@ -74,7 +74,7 @@ public abstract class SingleValuesOptimizationRules {
 
     private final Join join;
     private final RelNode relNode;
-    private final Predicate<Join> cannotTransform;
+    private final Predicate<Join> transformable;
     private final BiFunction<RexNode, List<RexNode>, List<RexNode>> litTransformer;
     private final boolean valuesAsLeftChild;
     private final List<RexNode> literals;
@@ -86,7 +86,7 @@ public abstract class SingleValuesOptimizationRules {
      * @param join Join which is eligible for removal.
      * @param rexNodes List of the expressions that are part of Project
      * @param otherNode RelNode which is other side of the Join (apart from Values node)
-     * @param nonTransformable Predicate to check if the given Join is transformable or not.
+     * @param tranfsormable Predicate to check if the given Join is transformable or not.
      * @param isValuesLeftChild TRUE if Values is left child of join, FALSE otherwise.
      * @param litTransformer A transformer function supplied by the caller.
      *                       This function is specific to Join Type.
@@ -95,24 +95,26 @@ public abstract class SingleValuesOptimizationRules {
      */
     protected SingleValuesRelTransformer(
         Join join, List<RexNode> rexNodes, RelNode otherNode,
-        Predicate<Join> nonTransformable, boolean isValuesLeftChild,
+        Predicate<Join> tranfsormable, boolean isValuesLeftChild,
         BiFunction<RexNode, List<RexNode>, List<RexNode>> litTransformer) {
       this.relNode = otherNode;
       this.join = join;
-      this.cannotTransform = nonTransformable;
+      this.transformable = tranfsormable;
       this.litTransformer = litTransformer;
       this.valuesAsLeftChild = isValuesLeftChild;
       this.literals = rexNodes;
     }
 
     /**
-     * A transform function which removes the joins when eligibility criteria is met.
+     * A transform function which simplifies the join tree when eligibility criteria is met.
+     * Refer to {@link PruneSingleValueRule#onMatch} function for details about the transformation.
      *
      * @param relBuilder Relation Builder supplied by the planner framework.
-     * @return Simplified relNode tree by removing Join.
+     * @return Simplified relNode tree by replacing Join,
+     *          Otherwise returns null when criteria is not met.
      */
     public @Nullable RelNode transform(RelBuilder relBuilder) {
-      if (cannotTransform.test(join)) {
+      if (!transformable.test(join)) {
         return null;
       }
       int end = valuesAsLeftChild
@@ -125,7 +127,7 @@ public abstract class SingleValuesOptimizationRules {
       ImmutableBitSet bitSet = ImmutableBitSet.range(start, end);
       RexNode trueNode = relBuilder.getRexBuilder().makeLiteral(true);
       final RexNode filterCondition =
-          new ReplaceExprWithConstValue(bitSet,
+          new RexNodeReplacer(bitSet,
               literals,
               (valuesAsLeftChild ? 0 : -1) * join.getLeft().getRowType().getFieldCount())
               .go(join.getCondition());
@@ -155,23 +157,24 @@ public abstract class SingleValuesOptimizationRules {
   }
 
   /**
-   * A rex shuttle to replace field refs with constants from a {@link Values} row.
+   * A rex shuttle to replace field refs with supplied rexNodes from a {@link Values} row.
    */
-  private static class ReplaceExprWithConstValue extends RexShuttle {
+  private static class RexNodeReplacer extends RexShuttle {
 
     private final ImmutableBitSet bitSet;
     private final List<RexNode> fieldValues;
     private final int offset;
 
     /**
-     * A RexShuttle replacer which replaces an inputRefs with corresponding
-     * constant values.
+     * A RexNode replacer which replaces an inputRef with a corresponding
+     * RexNode value supplied in values parameter of the constructor.
      *
-     * @param bitSet A bitmap to track indices of the inputRef that gets replaced.
-     * @param values Constant values that are used to replace inputRefs.
-     * @param offset offset to be applied for the inputRef index to get the constant values.
+     * @param bitSet A bitmap to track indices of the inputRef that get replaced.
+     * @param values RexNodes list that are used to replace inputRefs.
+     * @param offset offset to be applied for the inputRef index to get the corresponding
+     *              RexNode value.
      */
-    ReplaceExprWithConstValue(ImmutableBitSet bitSet, List<RexNode> values, int offset) {
+    RexNodeReplacer(ImmutableBitSet bitSet, List<RexNode> values, int offset) {
       this.bitSet = bitSet;
       this.fieldValues = values;
       this.offset = offset;
@@ -183,13 +186,15 @@ public abstract class SingleValuesOptimizationRules {
       return super.visitInputRef(inputRef);
     }
 
-    public RexNode go(RexNode condition) {
-      return condition.accept(this);
+    public RexNode go(RexNode expression) {
+      return expression.accept(this);
     }
   }
 
   /**
-   * Abstract prune single value rule that implements SubstitutionRule interface.
+   * Abstract class for all the SingleValuesOptimizationRules. All the specific
+   * SingleValuesOptimizationRules call the onMatch function to replace a Join
+   * with equivalent tree when eligible.
    */
   protected abstract static class PruneSingleValueRule
       extends RelRule<PruneSingleValueRule.Config>
@@ -218,24 +223,30 @@ public abstract class SingleValuesOptimizationRules {
      * removing a Join node and creating a required filter as applicable.
      * In case of the LEFT/RIGHT joins, a case expression which produce NULL
      * values for non-matching rows will be created as part of a Project node.
+
+     * The transformation can be illustrated by following e.g.
+
+     *  TableScan(Emp) join (cond: Emp.empno = v.no) with Values(1010 as no) &rarr;
+     *  Filter(Emp.empno = 1010) on TableScan(Emp)
      *
-     * @param call A RelOptRuleCall object
-     * @param values A constant relation node which produces a single row.
-     * @param project A project node which has dynamic constants (can be null).
-     * @param join A join node which will get removed.
-     * @param other A node on the other side of the join (apart from Values)
-     * @param isLeft Whether a Values node is on the Left side or the right side of the Join.
+     * @param call          A RelOptRuleCall object
+     * @param values        A constant relation node which produces a single row.
+     * @param project       A project node which has dynamic constants (can be null).
+     * @param join          A join node which will get removed.
+     * @param other         A node on the other side of the join (apart from Values)
+     * @param isOnLefSide   Whether a Values node is on the Left side or the right side
+     *                      of the Join.
      */
     protected void onMatch(RelOptRuleCall call, Values values,
         @Nullable Project project, Join join,
-        RelNode other, boolean isLeft) {
-      Predicate<Join> predicate = eligibilityPredicate(isLeft);
+        RelNode other, boolean isOnLefSide) {
+      Predicate<Join> transformableCheck = isJoinTransformable(isOnLefSide);
       List<RexNode> rexNodes;
       if (project != null) {
         ImmutableBitSet bitSet = ImmutableBitSet.range(0, values.getRowType().getFieldCount());
         RexShuttle shuttle =
-            new ReplaceExprWithConstValue(bitSet,
-                    new ArrayList<>(values.getTuples().get(0)),
+            new RexNodeReplacer(bitSet,
+                    new ArrayList<>(values.tuples.get(0)),
                 0);
 
         rexNodes = project.getProjects().stream()
@@ -245,24 +256,29 @@ public abstract class SingleValuesOptimizationRules {
         rexNodes = new ArrayList<>(values.tuples.get(0));
       }
       RelBuilder relBuilder = call.builder();
+
+      BiFunction<RexNode, List<RexNode>, List<RexNode>> transformer =
+          getRexTransformer(relBuilder.getRexBuilder(), join.getJoinType());
+
       RelNode transformed =
           new SingleValuesRelTransformer(join, rexNodes, other,
-              predicate, isLeft, getRexTransformer(relBuilder.getRexBuilder(),
-              join.getJoinType())).transform(relBuilder);
+              transformableCheck, isOnLefSide, transformer).transform(relBuilder);
+
       if (transformed != null) {
         call.transformTo(transformed);
       }
     }
 
-    static Predicate<Join> eligibilityPredicate(boolean isLeft) {
+    static Predicate<Join> isJoinTransformable(boolean isLeft) {
+
+      Predicate<Join> isFullOrAntiJoin =
+          jn -> jn.getJoinType() == JoinRelType.ANTI
+          || jn.getJoinType() == JoinRelType.FULL;
+
       if (isLeft) {
-        return jn -> jn.getJoinType() == JoinRelType.LEFT
-            || jn.getJoinType() == JoinRelType.FULL
-            || jn.getJoinType() == JoinRelType.ANTI;
+        return jn -> !(jn.getJoinType() == JoinRelType.LEFT || isFullOrAntiJoin.test(jn));
       } else {
-        return jn -> jn.getJoinType() == JoinRelType.RIGHT
-            || jn.getJoinType() == JoinRelType.FULL
-            || jn.getJoinType() == JoinRelType.ANTI;
+        return jn -> !(jn.getJoinType() == JoinRelType.RIGHT  || isFullOrAntiJoin.test(jn));
       }
     }
 

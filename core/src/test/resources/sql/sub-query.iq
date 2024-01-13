@@ -505,6 +505,20 @@ EnumerableCalc(expr#0..2=[{inputs}], expr#3=[60], expr#4=['b'], expr#5=[=($t3, $
 
 !ok
 
+with t (a, b) as (select * from (values (30, 'b')))
+select * from t where a in (select deptno from "scott".dept);
+EnumerableCalc(expr#0..2=[{inputs}], expr#3=[30], expr#4=['b'], expr#5=[=($t3, $t0)], A=[$t3], B=[$t4], $condition=[$t5])
+  EnumerableTableScan(table=[[scott, DEPT]])
+!plan
++----+---+
+| A  | B |
++----+---+
+| 30 | b |
++----+---+
+(1 row)
+
+!ok
+
 # [CALCITE-864] Correlation variable has incorrect row type if it is populated
 # by right side of a Join
 select *
