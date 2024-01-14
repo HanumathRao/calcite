@@ -108,6 +108,10 @@ public abstract class SingleValuesOptimizationRules {
     /**
      * A transform function which simplifies the join tree when eligibility criteria is met.
      * Refer to {@link PruneSingleValueRule#onMatch} function for details about the transformation.
+
+     * Another very subtle point is that this works even if the VALUES contain NULL entries.
+     * This is because this generates code with comparisons to NULL, and comparing a value to NULL
+     * using = always returns false, so the result is an empty collection, as expected.
      *
      * @param relBuilder Relation Builder supplied by the planner framework.
      * @return Simplified relNode tree by replacing Join,
