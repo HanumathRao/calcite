@@ -86,7 +86,7 @@ public abstract class SingleValuesOptimizationRules {
      * @param join Join which is eligible for removal.
      * @param rexNodes List of the expressions that are part of Project
      * @param otherNode RelNode which is other side of the Join (apart from Values node)
-     * @param tranfsormable Predicate to check if the given Join is transformable or not.
+     * @param transformable Predicate to check if the given Join is transformable or not.
      * @param isValuesLeftChild TRUE if Values is left child of join, FALSE otherwise.
      * @param litTransformer A transformer function supplied by the caller.
      *                       This function is specific to Join Type.
@@ -95,11 +95,11 @@ public abstract class SingleValuesOptimizationRules {
      */
     protected SingleValuesRelTransformer(
         Join join, List<RexNode> rexNodes, RelNode otherNode,
-        Predicate<Join> tranfsormable, boolean isValuesLeftChild,
+        Predicate<Join> transformable, boolean isValuesLeftChild,
         BiFunction<RexNode, List<RexNode>, List<RexNode>> litTransformer) {
       this.relNode = otherNode;
       this.join = join;
-      this.transformable = tranfsormable;
+      this.transformable = transformable;
       this.litTransformer = litTransformer;
       this.valuesAsLeftChild = isValuesLeftChild;
       this.literals = rexNodes;
@@ -217,7 +217,7 @@ public abstract class SingleValuesOptimizationRules {
             rexBuilder.makeCall(SqlStdOperatorTable.CASE, condition,
                 lit, rexBuilder.makeNullLiteral(lit.getType()))).collect(Collectors.toList());
       default:
-        return (condition, rexLiterals) -> new ArrayList<>(rexLiterals);
+        return (condition, rexLiterals) -> rexLiterals;
       }
     }
 
@@ -264,12 +264,15 @@ public abstract class SingleValuesOptimizationRules {
       BiFunction<RexNode, List<RexNode>, List<RexNode>> transformer =
           getRexTransformer(relBuilder.getRexBuilder(), join.getJoinType());
 
-      RelNode transformed =
+      SingleValuesRelTransformer relTransformer =
           new SingleValuesRelTransformer(join, rexNodes, other,
-              transformableCheck, isOnLefSide, transformer).transform(relBuilder);
+              transformableCheck, isOnLefSide, transformer);
 
-      if (transformed != null) {
-        call.transformTo(transformed);
+      RelNode transformedRelNode =
+          relTransformer.transform(relBuilder);
+
+      if (transformedRelNode != null) {
+        call.transformTo(transformedRelNode);
       }
     }
 
