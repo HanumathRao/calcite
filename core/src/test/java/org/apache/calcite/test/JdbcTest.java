@@ -8217,6 +8217,72 @@ public class JdbcTest {
         .returns("EXPR$0=[1, 1.1]\n");
   }
 
+  @Test void testMultiLevelDecorrelation() throws Exception {
+    String hsqldbMemUrl = "jdbc:hsqldb:mem:.";
+    Connection baseConnection = DriverManager.getConnection(hsqldbMemUrl);
+    Statement baseStmt = baseConnection.createStatement();
+    baseStmt.execute("create table invoice (c5633_485 integer, c5633_503\n"
+        + "integer, c5633_505 integer)");
+    baseStmt.execute("create table t1704(c5633_14777 integer, c5633_14778\n"
+        + "integer, c5633_2184 integer, c5633_2185 integer, c5633_2187\n"
+        + "integer,c5633_2186 integer )");
+    baseStmt.execute("INSERT INTO invoice VALUES (1, 1, 1)");
+    baseStmt.execute("INSERT INTO invoice VALUES (2, 2, 2)");
+    baseStmt.execute("INSERT INTO invoice VALUES (3, 3, 3)");
+    baseStmt.execute("INSERT INTO t1704 values (1, 1, 1, 1, 1, 1)");
+    baseStmt.execute("INSERT INTO t1704 values (2, 2, 2, 2, 2, 2)");
+    baseStmt.close();
+    baseConnection.commit();
+
+    Properties info = new Properties();
+    info.put("model",
+        "inline:"
+            + "{\n"
+            + "  version: '1.0',\n"
+            + "  defaultSchema: 'BASEJDBC',\n"
+            + "  schemas: [\n"
+            + "     {\n"
+            + "       type: 'jdbc',\n"
+            + "       name: 'BASEJDBC',\n"
+            + "       jdbcDriver: '" + jdbcDriver.class.getName() + "',\n"
+            + "       jdbcUrl: '" + hsqldbMemUrl + "',\n"
+            + "       jdbcCatalog: null,\n"
+            + "       jdbcSchema: null\n"
+            + "     }\n"
+            + "  ]\n"
+            + "}");
+
+    Connection calciteConnection =
+        DriverManager.getConnection("jdbc:calcite:", info);
+
+    String statement = "SELECT Sum(invoice.c5633_505 * (\n"
+        + "              SELECT max(mainrate.c5633_14777 + mainrate.c5633_14778)\n"
+        + "              FROM   t1704 AS mainrate\n"
+        + "              WHERE  mainrate.c5633_2184 is not null\n"
+        + "              AND    mainrate.c5633_2185 is not null\n"
+        + "              AND    mainrate.c5633_2187 = invoice.c5633_503\n"
+        + "              AND    mainrate.c5633_2186 = (\n"
+        + "                        SELECT max(cr.c5633_2186)\n"
+        + "                        FROM   t1704 AS cr\n"
+        + "                        WHERE  cr.c5633_2187 = mainrate.c5633_2187\n"
+        + "                                AND    cr.c5633_2184 =\n"
+        + "mainrate.c5633_2184\n"
+        + "                                AND    cr.c5633_2185 =\n"
+        + "mainrate.c5633_2185\n"
+        + "                                AND    cr.c5633_2186 <=\n"
+        + "invoice.c5633_485))) AS invamount,\n"
+        + "count(*)       AS invcount\n"
+        + "FROM    invoice\n"
+        + "WHERE  invoice.c5633_505 < 10 AND  invoice.c5633_505 > 0";
+    ResultSet rs = calciteConnection.prepareStatement(statement).executeQuery();
+    assert rs.next();
+    assertEquals(rs.getInt(1), 10);
+    assertEquals(rs.getInt(2), 3);
+    assert !rs.next();
+    rs.close();
+    calciteConnection.close();
+  }
+
   /** Test case for
    * <a href="https://issues.apache.org/jira/browse/CALCITE-5414">[CALCITE-5414]</a>
    * Convert between standard Gregorian and proleptic Gregorian calendars for
