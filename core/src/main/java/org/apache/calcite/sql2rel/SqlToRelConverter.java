@@ -5492,6 +5492,7 @@ public class SqlToRelConverter {
             }
             final ImmutableList<RexNode> list = builder.build();
             RelNode rel = root.rel;
+            // Fix the correlation namespaces and de-duplicate the correlation variables.
             CorrelationUse correlationUse = getCorrelationUse(this, root.rel);
             if (correlationUse != null) {
               rel = correlationUse.r;
@@ -5521,6 +5522,7 @@ public class SqlToRelConverter {
           query = Iterables.getOnlyElement(call.getOperandList());
           root = convertQueryRecursive(query, false, null);
           RelNode rel = root.rel;
+          // Fix the correlation namespaces and de-duplicate the correlation variables.
           CorrelationUse correlationUse = getCorrelationUse(this, root.rel);
           if (correlationUse != null) {
             rel = correlationUse.r;
@@ -5545,6 +5547,7 @@ public class SqlToRelConverter {
           query = Iterables.getOnlyElement(call.getOperandList());
           root = convertQueryRecursive(query, false, null);
           rel = root.rel;
+          // Fix the correlation namespaces and de-duplicate the correlation variables.
           correlationUse = getCorrelationUse(this, root.rel);
           if (correlationUse != null) {
             rel = correlationUse.r;
