@@ -77,6 +77,7 @@ import org.apache.calcite.rel.rules.FilterMultiJoinMergeRule;
 import org.apache.calcite.rel.rules.FilterProjectTransposeRule;
 import org.apache.calcite.rel.rules.JoinAssociateRule;
 import org.apache.calcite.rel.rules.JoinCommuteRule;
+import org.apache.calcite.rel.rules.LeftJoinReduceRule;
 import org.apache.calcite.rel.rules.MultiJoin;
 import org.apache.calcite.rel.rules.ProjectCorrelateTransposeRule;
 import org.apache.calcite.rel.rules.ProjectFilterTransposeRule;
@@ -514,6 +515,110 @@ class RelOptRulesTest extends RelOptTestBase {
         + "tablesample system(50) repeatable(10) where deptno > 10";
     sql(sql)
         .withRule(CoreRules.FILTER_SAMPLE_TRANSPOSE)
+        .check();
+  }
+
+  @Test void testLeftJoinReduceRule() {
+    final String sql = "select (select count(*) from dept where dept.deptno = emp.deptno),"
+        + " (select min(name) from dept where dept.deptno = emp.deptno) from emp";
+    sql(sql).withDecorrelate(true)
+        .withTrim(true)
+        .withExpand(true)
+        .withRule(LeftJoinReduceRule.Config.DEFAULT_WITH_PROJECT_PROJECT.toRule(),
+            CoreRules.PROJECT_MERGE)
+        .check();
+  }
+
+  @Test void testMultiLeftJoinReduceRule() {
+    final String sql = "select (select count(*) from dept where dept.deptno = emp.deptno),"
+        + " (select min(name) from dept where dept.deptno = emp.deptno),"
+        + " (select max(name) from dept where dept.deptno = emp.deptno) from emp";
+    sql(sql).withDecorrelate(true)
+        .withTrim(true)
+        .withExpand(true)
+        .withRule(LeftJoinReduceRule.Config.DEFAULT_WITH_PROJECT_PROJECT.toRule(),
+            LeftJoinReduceRule.Config.DEFAULT_WITH_PROJECT.toRule(),
+            LeftJoinReduceRule.Config.DEFAULT.toRule(),
+            LeftJoinReduceRule.LEFT_JOIN_PROJECT_LEFT_JOIN_UPPER_PROJECT_AGG_RULE,
+            LeftJoinReduceRule.LEFT_JOIN_PROJECT_LEFT_JOIN_LOWER_PROJECT_AGG_RULE,
+            CoreRules.PROJECT_REMOVE,
+            CoreRules.PROJECT_MERGE)
+        .check();
+  }
+
+  @Test void testFourLeftJoinReduceRule() {
+    final String sql = "select (select count(*) from dept where dept.deptno = emp.deptno),"
+        + " (select min(name) from dept where dept.deptno = emp.deptno),"
+        + " (select max(name) from dept where dept.deptno = emp.deptno),"
+        + " (select count(*) from dept where dept.deptno = emp.deptno) from emp";
+
+    final RelOptFixture fixture = sql(sql)
+        .withTrim(true)
+        .withExpand(true)
+        .withVolcanoPlanner(false)
+        .withDecorrelate(true);
+    RelNode rel = fixture.toRel();
+
+    String planBefore = NL + RelOptUtil.toString(rel);
+    final DiffRepository diffRepos = fixture.diffRepos;
+    diffRepos.assertEquals("planBefore", "${planBefore}", planBefore);
+
+    RuleSet ruleSet =
+        RuleSets.ofList(
+            LeftJoinReduceRule.Config.DEFAULT_WITH_PROJECT_PROJECT.toRule(),
+            LeftJoinReduceRule.Config.DEFAULT_WITH_PROJECT.toRule(),
+            LeftJoinReduceRule.Config.DEFAULT.toRule(),
+            LeftJoinReduceRule.LEFT_JOIN_PROJECT_LEFT_JOIN_UPPER_PROJECT_AGG_RULE,
+            LeftJoinReduceRule.LEFT_JOIN_PROJECT_LEFT_JOIN_LOWER_PROJECT_AGG_RULE,
+            CoreRules.PROJECT_REMOVE,
+            CoreRules.PROJECT_MERGE,
+            EnumerableRules.ENUMERABLE_SORT_RULE,
+            EnumerableRules.ENUMERABLE_LIMIT_RULE,
+            EnumerableRules.ENUMERABLE_LIMIT_SORT_RULE,
+            EnumerableRules.ENUMERABLE_PROJECT_RULE,
+            EnumerableRules.ENUMERABLE_FILTER_RULE,
+            EnumerableRules.ENUMERABLE_UNION_RULE,
+            EnumerableRules.ENUMERABLE_JOIN_RULE,
+            EnumerableRules.ENUMERABLE_AGGREGATE_RULE,
+            EnumerableRules.ENUMERABLE_TABLE_SCAN_RULE);
+    Program program = Programs.of(ruleSet);
+
+    RelTraitSet toTraits =
+        rel.getCluster().traitSet()
+            .replace(0, EnumerableConvention.INSTANCE);
+
+    RelNode relAfter =
+        program.run(fixture.planner, rel, toTraits,
+            Collections.emptyList(), Collections.emptyList());
+
+    String planAfter = NL + RelOptUtil.toString(relAfter);
+    diffRepos.assertEquals("planAfter", "${planAfter}", planAfter);
+  }
+
+  @Test void testMultiJoin() {
+    RelOptRule[] rules = {
+        CoreRules.PROJECT_REMOVE,
+        CoreRules.PROJECT_MERGE,
+        LeftJoinReduceRule.Config.DEFAULT_WITH_PROJECT_PROJECT.toRule(),
+        LeftJoinReduceRule.Config.DEFAULT_WITH_PROJECT.toRule(),
+        LeftJoinReduceRule.Config.DEFAULT.toRule(),
+        LeftJoinReduceRule.LEFT_JOIN_PROJECT_LEFT_JOIN_UPPER_PROJECT_AGG_RULE,
+        LeftJoinReduceRule.LEFT_JOIN_PROJECT_LEFT_JOIN_LOWER_PROJECT_AGG_RULE
+    };
+
+    final String sql = "select (select count(*) from dept where dept.deptno = emp.deptno),"
+        + " (select min(name) from dept where dept.deptno = emp.deptno),"
+        + " (select max(name) from dept where dept.deptno = emp.deptno),"
+        + " (select count(*) from dept where dept.deptno = emp.deptno) from emp";
+    HepProgram program = new HepProgramBuilder()
+        .addMatchOrder(HepMatchOrder.BOTTOM_UP)
+        .addRuleCollection(Arrays.asList(rules))
+        .build();
+
+    sql(sql).withDecorrelate(true)
+        .withTrim(true)
+        .withExpand(true)
+        .withProgram(program)
         .check();
   }
 

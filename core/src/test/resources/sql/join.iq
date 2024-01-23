@@ -637,4 +637,28 @@ select empno as two, * from emp natural join dept;
 
 !ok
 
+select (select count(*) from dept where dept.deptno = emp.deptno),
+ (select min(ename) from dept where dept.deptno = emp.deptno) from emp;
++--------+--------+
+| EXPR$0 | EXPR$1 |
++--------+--------+
+|      1 | ADAMS  |
+|      1 | ALLEN  |
+|      1 | BLAKE  |
+|      1 | CLARK  |
+|      1 | FORD   |
+|      1 | JAMES  |
+|      1 | JONES  |
+|      1 | KING   |
+|      1 | MARTIN |
+|      1 | MILLER |
+|      1 | SCOTT  |
+|      1 | SMITH  |
+|      1 | TURNER |
+|      1 | WARD   |
++--------+--------+
+(14 rows)
+
+!ok
+
 # End join.iq

@@ -24,6 +24,7 @@ import org.apache.calcite.plan.volcano.AbstractConverter;
 import org.apache.calcite.rel.rules.CoreRules;
 import org.apache.calcite.rel.rules.DateRangeRules;
 import org.apache.calcite.rel.rules.JoinPushThroughJoinRule;
+import org.apache.calcite.rel.rules.LeftJoinReduceRule;
 import org.apache.calcite.rel.rules.PruneEmptyRules;
 import org.apache.calcite.rel.rules.materialize.MaterializedViewRules;
 
@@ -70,6 +71,11 @@ public class RelOptRules {
           CoreRules.FILTER_SCAN,
           CoreRules.PROJECT_FILTER_TRANSPOSE,
           CoreRules.FILTER_PROJECT_TRANSPOSE,
+          LeftJoinReduceRule.LEFT_JOIN_LEFT_JOIN_AGG_RULE,
+          LeftJoinReduceRule.LEFT_JOIN_PROJECT_LEFT_JOIN_AGG_RULE,
+          LeftJoinReduceRule.LEFT_JOIN_PROJECT_LEFT_JOIN_PROJECT_AGG_RULE,
+          LeftJoinReduceRule.LEFT_JOIN_PROJECT_LEFT_JOIN_LOWER_PROJECT_AGG_RULE,
+          LeftJoinReduceRule.LEFT_JOIN_PROJECT_LEFT_JOIN_UPPER_PROJECT_AGG_RULE,
           CoreRules.FILTER_INTO_JOIN,
           CoreRules.JOIN_PUSH_EXPRESSIONS,
           CoreRules.AGGREGATE_EXPAND_DISTINCT_AGGREGATES,
