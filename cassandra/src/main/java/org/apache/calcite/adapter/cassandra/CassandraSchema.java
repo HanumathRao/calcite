@@ -124,7 +124,7 @@ public class CassandraSchema extends AbstractSchema {
   @SuppressWarnings("deprecation")
   private Hook.Closeable prepareHook() {
     // It adds a global hook, so it should probably be replaced with a thread-local hook
-    return Hook.CONVERTED.add(node -> {
+    return Hook.TRIMMED.add(node -> {
       CassandraSchema.this.addMaterializedViews();
     });
   }
