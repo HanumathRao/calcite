@@ -8224,16 +8224,16 @@ public class JdbcTest {
     String hsqldbMemUrl = "jdbc:hsqldb:mem:.";
     Connection baseConnection = DriverManager.getConnection(hsqldbMemUrl);
     Statement baseStmt = baseConnection.createStatement();
-    baseStmt.execute("create table invoice (c5633_485 integer, c5633_503\n"
-        + "integer, c5633_505 integer)");
-    baseStmt.execute("create table t1704(c5633_14777 integer, c5633_14778\n"
-        + "integer, c5633_2184 integer, c5633_2185 integer, c5633_2187\n"
-        + "integer,c5633_2186 integer )");
+    baseStmt.execute("create table invoice (inv_id integer, col1\n"
+        + "integer, inv_amt integer)");
+    baseStmt.execute("create table item(item_id integer, item_amt\n"
+        + "integer, item_col1 integer, item_col2 integer, item_col3\n"
+        + "integer,item_col4 integer )");
     baseStmt.execute("INSERT INTO invoice VALUES (1, 1, 1)");
     baseStmt.execute("INSERT INTO invoice VALUES (2, 2, 2)");
     baseStmt.execute("INSERT INTO invoice VALUES (3, 3, 3)");
-    baseStmt.execute("INSERT INTO t1704 values (1, 1, 1, 1, 1, 1)");
-    baseStmt.execute("INSERT INTO t1704 values (2, 2, 2, 2, 2, 2)");
+    baseStmt.execute("INSERT INTO item values (1, 1, 1, 1, 1, 1)");
+    baseStmt.execute("INSERT INTO item values (2, 2, 2, 2, 2, 2)");
     baseStmt.close();
     baseConnection.commit();
 
@@ -8258,25 +8258,25 @@ public class JdbcTest {
     Connection calciteConnection =
         DriverManager.getConnection("jdbc:calcite:", info);
 
-    String statement = "SELECT Sum(invoice.c5633_505 * (\n"
-        + "              SELECT max(mainrate.c5633_14777 + mainrate.c5633_14778)\n"
-        + "              FROM   t1704 AS mainrate\n"
-        + "              WHERE  mainrate.c5633_2184 is not null\n"
-        + "              AND    mainrate.c5633_2185 is not null\n"
-        + "              AND    mainrate.c5633_2187 = invoice.c5633_503\n"
-        + "              AND    mainrate.c5633_2186 = (\n"
-        + "                        SELECT max(cr.c5633_2186)\n"
-        + "                        FROM   t1704 AS cr\n"
-        + "                        WHERE  cr.c5633_2187 = mainrate.c5633_2187\n"
-        + "                                AND    cr.c5633_2184 =\n"
-        + "mainrate.c5633_2184\n"
-        + "                                AND    cr.c5633_2185 =\n"
-        + "mainrate.c5633_2185\n"
-        + "                                AND    cr.c5633_2186 <=\n"
-        + "invoice.c5633_485))) AS invamount,\n"
+    String statement = "SELECT Sum(invoice.inv_amt * (\n"
+        + "              SELECT max(mainrate.item_id + mainrate.item_amt)\n"
+        + "              FROM   item AS mainrate\n"
+        + "              WHERE  mainrate.item_col1 is not null\n"
+        + "              AND    mainrate.item_col2 is not null\n"
+        + "              AND    mainrate.item_col3 = invoice.col1\n"
+        + "              AND    mainrate.item_col4 = (\n"
+        + "                        SELECT max(cr.item_col4)\n"
+        + "                        FROM   item AS cr\n"
+        + "                        WHERE  cr.item_col3 = mainrate.item_col3\n"
+        + "                                AND    cr.item_col1 =\n"
+        + "mainrate.item_col1\n"
+        + "                                AND    cr.item_col2 =\n"
+        + "mainrate.item_col2 \n"
+        + "                                AND    cr.item_col4 <=\n"
+        + "invoice.inv_id))) AS invamount,\n"
         + "count(*)       AS invcount\n"
         + "FROM    invoice\n"
-        + "WHERE  invoice.c5633_505 < 10 AND  invoice.c5633_505 > 0";
+        + "WHERE  invoice.inv_amt < 10 AND  invoice.inv_amt > 0";
     ResultSet rs = calciteConnection.prepareStatement(statement).executeQuery();
     assert rs.next();
     assertEquals(rs.getInt(1), 10);

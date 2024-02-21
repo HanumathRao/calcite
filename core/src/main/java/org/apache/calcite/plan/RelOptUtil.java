@@ -271,7 +271,7 @@ public abstract class RelOptUtil {
   }
 
   /**
-   * Returns a set of variables used by a relational expression or its
+   * Returns the set of variables used by a relational expression or its
    * descendants.
    *
    * <p>The set may contain "duplicates" (variables with different ids that,
@@ -289,12 +289,11 @@ public abstract class RelOptUtil {
   /**
    * Returns a set of variables used by the given list of sub-queries and its descendants.
    *
-   * <p> Internally it uses the {@link org.apache.calcite.plan.RelOptUtil#getVariablesUsed}
-   * to get all the variables used in the relational expression of a given sub-query.
-   *
    * <p> The item type is same as {@link org.apache.calcite.rex.RexCorrelVariable#id}.
    */
   public static Set<CorrelationId> getVariablesUsed(List<RexSubQuery> subQueries) {
+    // Internally this function calls getVariablesUsed on a RelNode to get all the
+    // correlated variables in that RelNode
     Set<CorrelationId> correlationIds = new HashSet<>();
     for (RexSubQuery subQ : subQueries) {
       correlationIds.addAll(getVariablesUsed(subQ.rel));
