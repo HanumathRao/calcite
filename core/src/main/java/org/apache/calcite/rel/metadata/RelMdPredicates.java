@@ -48,6 +48,7 @@ import org.apache.calcite.rex.RexInputRef;
 import org.apache.calcite.rex.RexLiteral;
 import org.apache.calcite.rex.RexNode;
 import org.apache.calcite.rex.RexPermuteInputsShuttle;
+import org.apache.calcite.rex.RexShuttle;
 import org.apache.calcite.rex.RexSimplify;
 import org.apache.calcite.rex.RexUnknownAs;
 import org.apache.calcite.rex.RexUtil;
@@ -66,6 +67,7 @@ import org.apache.calcite.util.mapping.MappingType;
 import org.apache.calcite.util.mapping.Mappings;
 
 import com.google.common.collect.ImmutableList;
+import com.google.common.collect.ImmutableMap;
 import com.google.common.collect.Iterables;
 import com.google.common.collect.Range;
 import com.google.common.collect.RangeSet;
@@ -908,6 +910,12 @@ public class RelMdPredicates
       if (normalizedPredicates == null) {
         return;
       }
+      final ImmutableMap<RexNode, RexNode> constantsFromPredicates =
+          RexUtil.predicateConstants(RexNode.class,
+              joinRel.getCluster().getRexBuilder(),
+              RelOptUtil.conjunctions(normalizedPredicates));
+      inferJoinConditionConstants(constantsFromPredicates, allExprs,
+          inferredPredicates, inferringFields);
 
       for (RexNode r : RelOptUtil.conjunctions(normalizedPredicates)) {
         if (!includeEqualityInference
@@ -932,6 +940,43 @@ public class RelMdPredicates
             inferredPredicates.add(simplifiedTarget);
             allExprs.add(simplifiedTarget);
           }
+        }
+      }
+    }
+
+    private void inferJoinConditionConstants(
+        ImmutableMap<RexNode, RexNode> constantsFromPredicates,
+        Set<RexNode> allExprs,
+        List<RexNode> inferredPredicates,
+        ImmutableBitSet inferringFields) {
+      if (constantsFromPredicates.isEmpty()) {
+        return;
+      }
+      final RexShuttle shuttle = new RexShuttle() {
+        @Override public RexNode visitInputRef(RexInputRef inputRef) {
+          return constantsFromPredicates.getOrDefault(inputRef, inputRef);
+        }
+
+        @Override public RexNode visitCall(RexCall call) {
+          final RexNode replacement = constantsFromPredicates.get(call);
+          return replacement != null ? replacement : super.visitCall(call);
+        }
+      };
+      for (RexNode joinPredicate
+          : RexUtil.retainDeterministic(RelOptUtil.conjunctions(joinRel.getCondition()))) {
+        final RexNode target = joinPredicate.accept(shuttle);
+        if (target.equals(joinPredicate)) {
+          continue;
+        }
+        RexNode simplifiedTarget =
+            simplify.simplifyFilterPredicates(RelOptUtil.conjunctions(target));
+        if (simplifiedTarget == null) {
+          simplifiedTarget = joinRel.getCluster().getRexBuilder().makeLiteral(false);
+        }
+        if (checkTarget(inferringFields, allExprs, target)
+            && checkTarget(inferringFields, allExprs, simplifiedTarget)) {
+          inferredPredicates.add(simplifiedTarget);
+          allExprs.add(simplifiedTarget);
         }
       }
     }

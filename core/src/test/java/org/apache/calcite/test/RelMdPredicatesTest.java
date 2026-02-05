@@ -98,6 +98,52 @@ public class RelMdPredicatesTest {
     assertThat(list.rightInferredPredicates, sortsAs(expectedPredicates));
   }
 
+  @Test void testInferLeftPredicatesFromJoinConditionAndRightConstant() {
+    FrameworkConfig config = RelBuilderTest.config().build();
+    RelBuilder b = RelBuilder.create(config);
+    RelNode rel = b
+        .scan("EMP")
+        .scan("DEPT")
+        .filter(b.equals(b.field("DEPTNO"), b.literal(10)))
+        .join(
+            JoinRelType.INNER,
+            b.and(
+                b.lessThanOrEqual(
+                    b.field(2, 0, "DEPTNO"),
+                    b.field(2, 1, "DEPTNO")),
+                b.greaterThanOrEqual(
+                    b.field(2, 0, "DEPTNO"),
+                    b.field(2, 1, "DEPTNO"))))
+        .build();
+    RelMetadataQuery mq = rel.getCluster().getMetadataQuery();
+    RelOptPredicateList list = mq.getPulledUpPredicates(rel);
+    assertThat(list.leftInferredPredicates,
+        sortsAs("[<=($7, 10), >=($7, 10)]"));
+  }
+
+  @Test void testInferRightPredicatesFromJoinConditionAndLeftConstant() {
+    FrameworkConfig config = RelBuilderTest.config().build();
+    RelBuilder b = RelBuilder.create(config);
+    RelNode rel = b
+        .scan("EMP")
+        .filter(b.equals(b.field("DEPTNO"), b.literal(10)))
+        .scan("DEPT")
+        .join(
+            JoinRelType.INNER,
+            b.and(
+                b.lessThanOrEqual(
+                    b.field(2, 1, "DEPTNO"),
+                    b.field(2, 0, "DEPTNO")),
+                b.greaterThanOrEqual(
+                    b.field(2, 1, "DEPTNO"),
+                    b.field(2, 0, "DEPTNO"))))
+        .build();
+    RelMetadataQuery mq = rel.getCluster().getMetadataQuery();
+    RelOptPredicateList list = mq.getPulledUpPredicates(rel);
+    assertThat(list.rightInferredPredicates,
+        sortsAs("[<=($0, 10), >=($0, 10)]"));
+  }
+
   /** Test case for
    * <a href="https://issues.apache.org/jira/browse/CALCITE-6507">[CALCITE-6507]
    * Random functions are incorrectly considered deterministic</a>. */

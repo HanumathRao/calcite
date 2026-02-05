@@ -268,4 +268,49 @@ EnumerableAggregate(group=[{0}], EXPR$1=[COUNT()])
 
 !set hep-rules original
 
+# [CALCITE-xxxx] Infer range predicates from join conditions using constants
+# from the other input.
+!set hep-rules "
++CoreRules.FILTER_INTO_JOIN_DUMB,
++CoreRules.JOIN_CONDITION_PUSH,
++CoreRules.JOIN_PUSH_TRANSITIVE_PREDICATES"
+
+with
+ar_dim(ar_id, eff_dt, end_dt, own_bsn_ent_cd, ar_lifecyc_st, orig_src_stm_ar_id_tp_cd) as (
+  values
+    (1, 20250101, 20251231, 819, 'A', 'X'),
+    (1, 20260101, 20261231, 819, 'B', 'Y'),
+    (2, 20250101, 20251231, 819, 'A', 'X')),
+pp_fact(ar_id, pos_dt, td_shrt_term_gain_ivsm_amt, sbc_td_shrt_term_gain_ivsm_amt) as (
+  values
+    (1, 20251220, 10, 20),
+    (1, 20260201, 30, 40),
+    (2, 20251220, 50, 60))
+select
+  *
+from ar_dim a
+join pp_fact p
+  on a.ar_id = p.ar_id
+ and a.eff_dt <= p.pos_dt
+ and a.end_dt >= p.pos_dt
+where p.pos_dt = 20251220
+  and a.own_bsn_ent_cd = 819;
++-------+----------+----------+----------------+--------------+-----------------------+-------+----------+----------------------------+--------------------------------+
+| AR_ID | EFF_DT   | END_DT   | OWN_BSN_ENT_CD | AR_LIFECYC_ST | ORIG_SRC_STM_AR_ID_TP_CD | AR_ID0 | POS_DT   | TD_SHRT_TERM_GAIN_IVSM_AMT | SBC_TD_SHRT_TERM_GAIN_IVSM_AMT |
++-------+----------+----------+----------------+--------------+-----------------------+-------+----------+----------------------------+--------------------------------+
+|     1 | 20250101 | 20251231 |            819 | A            | X                     |     1 | 20251220 |                         10 |                             20 |
+|     2 | 20250101 | 20251231 |            819 | A            | X                     |     2 | 20251220 |                         50 |                             60 |
++-------+----------+----------+----------------+--------------+-----------------------+-------+----------+----------------------------+--------------------------------+
+(2 rows)
+
+!ok
+EnumerableHashJoin(condition=[AND(=($0, $6), <=($1, $7), >=($2, $7))], joinType=[inner])
+  EnumerableCalc(expr#0..5=[{inputs}], expr#6=[819], expr#7=[=($t3, $t6)], expr#8=[20251220], expr#9=[<=($t1, $t8)], expr#10=[>=($t2, $t8)], expr#11=[AND($t7, $t9, $t10)], AR_ID=[$t0], EFF_DT=[$t1], END_DT=[$t2], OWN_BSN_ENT_CD=[$t3], AR_LIFECYC_ST=[$t4], ORIG_SRC_STM_AR_ID_TP_CD=[$t5], $condition=[$t11])
+    EnumerableValues(tuples=[[{ 1, 20250101, 20251231, 819, 'A', 'X' }, { 1, 20260101, 20261231, 819, 'B', 'Y' }, { 2, 20250101, 20251231, 819, 'A', 'X' }]])
+  EnumerableCalc(expr#0..3=[{inputs}], expr#4=[20251220], expr#5=[=($t1, $t4)], AR_ID=[$t0], POS_DT=[$t1], TD_SHRT_TERM_GAIN_IVSM_AMT=[$t2], SBC_TD_SHRT_TERM_GAIN_IVSM_AMT=[$t3], $condition=[$t5])
+    EnumerableValues(tuples=[[{ 1, 20251220, 10, 20 }, { 1, 20260201, 30, 40 }, { 2, 20251220, 50, 60 }]])
+!plan
+
+!set hep-rules original
+
 # End hep.iq
